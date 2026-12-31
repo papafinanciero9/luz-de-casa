@@ -42,13 +42,14 @@ addEventListener('storage', e => { if (e.key === 'luz.casa' && e.newValue) { con
 
 /* precios: el histórico viene con la app y los días que faltan se piden a Red Eléctrica */
 const wait = ms => new Promise(f => setTimeout(f, ms));
-async function ree(a, b) {
-  const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
-  try {
-    const q = await fetch(`https://apidatos.ree.es/es/datos/mercados/precios-mercados-tiempo-real?start_date=${a}T00:00&end_date=${b}T23:59&time_trunc=hour`, { signal: c.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
-    if (!q.ok) throw new Error('REE ' + q.status); return Luz.pvpc(await q.json());
-  } finally { clearTimeout(t); }
+async function ask(url) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 15000);
+  try { const q = await fetch(url, { signal: c.signal, credentials: 'omit', referrerPolicy: 'no-referrer' }); if (!q.ok) throw new Error('HTTP ' + q.status); return await q.json(); } finally { clearTimeout(t); }
 }
+/* dos servidores de Red Eléctrica: apidatos da varios días de una vez y ESIOS uno por petición */
+const add = async f => { try { Object.assign(prices, await f()); return true; } catch (e) { return false; } };
+const ree = (a, b) => add(async () => Luz.pvpc(await ask(`https://apidatos.ree.es/es/datos/mercados/precios-mercados-tiempo-real?start_date=${a}T00:00&end_date=${b}T23:59&time_trunc=hour`)));
+const esios = d => add(async () => { const h = Luz.esios(await ask(`https://api.esios.ree.es/archives/70/download_json?locale=es&date=${d}`), d); return h ? { [d]: h } : {}; });
 const missing = now => { const last = addDays(parts(now).d, parts(now).h * 60 + parts(now).m >= 20 * 60 + 16 ? 1 : 0), D = Object.keys(prices).sort(), from = D.length ? D[Math.max(0, D.length - 30)] : addDays(last, -60), out = []; for (let d = from; d <= last; d = addDays(d, 1)) if (!prices[d]) out.push(d); return out; };
 async function update(force) {
   if (busy || (!force && Date.now() < nextTry)) return; busy = true;
@@ -56,13 +57,16 @@ async function update(force) {
   let miss = missing(Date.now()), err = false;
   if (Object.keys(prices).length) loaded = true; /* con el histórico ya hay algo que enseñar mientras llega el resto */
   if (miss.length) render();
-  while (miss.length) {
-    const a = miss[0], b = addDays(a, 24) < miss.at(-1) ? addDays(a, 24) : miss.at(-1); let ok = false;
-    for (let i = 0; i < 3 && !ok; i++) { if (i) await wait(4000 * i); try { Object.assign(prices, await ree(a, b)); ok = true; } catch (e) {} }
-    if (!ok) { err = true; break; } miss = miss.filter(d => d > b); if (miss.length) await wait(1500);
-  }
+  const range = async () => { /* todos los días que faltan, en tramos de 25 */
+    while (miss.length) { const a = miss[0], b = addDays(a, 24) < miss.at(-1) ? addDays(a, 24) : miss.at(-1); if (!await ree(a, b)) return false; miss = miss.filter(d => d > b); if (miss.length) await wait(1500); }
+    return true;
+  };
+  err = !await range();
+  /* lo que siga faltando, a ESIOS: primero lo más nuevo, que es lo que decide cuándo cargar */
+  let bad = 0; for (const d of missing(Date.now()).reverse().slice(0, 6)) { if (!await esios(d) && ++bad > 1) break; if (prices[d]) render(); await wait(800); }
+  if (err && (miss = missing(Date.now())).length) { await wait(5000); err = !await range(); }
   const D = Object.keys(prices).sort(); for (const d of D.slice(0, -400)) delete prices[d]; LS.set('luz.precios', prices);
-  const left = missing(Date.now()); fails = err ? fails + 1 : 0; nextTry = Date.now() + (err ? Math.min(30, 2 ** fails) : left.length ? 5 : 1) * 60e3;
+  const left = missing(Date.now()); err = err && left.length > 0; fails = err ? fails + 1 : 0; nextTry = Date.now() + (err ? Math.min(30, 2 ** fails) : left.length ? 5 : 1) * 60e3;
   status = err && !prices[parts(Date.now()).d] ? 'Red Eléctrica no responde ahora. Ves los últimos precios guardados y lo reintento solo.' : ''; loaded = true; busy = false; render();
 }
 let tt; function toast(m) { const t = $('#toast'); ($('dialog[open]') || document.body).append(t); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 3200); }

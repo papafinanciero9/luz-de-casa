@@ -3,7 +3,7 @@
 Cuándo cargar el coche eléctrico y poner la lavadora, el lavavajillas y la secadora según el precio regulado de la luz (PVPC), con historial de precios y análisis de tus facturas. Aplicación web instalable, sin registro ni servidor. Los datos se quedan en el dispositivo.
 
 - Sin compilación: la carpeta `docs` es la web. GitHub Pages publica la carpeta `/docs`.
-- Los precios se leen de la API pública de Red Eléctrica (`apidatos.ree.es`) desde el navegador. `docs/precios/historico.json` es el punto de partida: la app pide sola los días que faltan.
+- Los precios se leen desde el navegador en la API pública de Red Eléctrica (`apidatos.ree.es`). Si no responde o le falta algún día, se piden a su otro servidor, ESIOS (`api.esios.ree.es`). `docs/precios/historico.json` es el punto de partida: la app pide sola los días que faltan.
 - Con cada cambio hay que subir el número de `VERSION` en `docs/sw.js`, para que los móviles descarguen la versión nueva.
 - **No subas copias de seguridad ni facturas al repositorio**: contienen datos personales.
 

@@ -11,16 +11,17 @@ if (!process.argv[3]) { const bills = []; let d = '2025-08-20'; for (let i = 0; 
   const srv = http.createServer((q, r) => { const u = q.url.split('?')[0], f = path.join(root, u === '/' ? 'index.html' : u); if (u === '/precios/historico.json') r.writeHead(200, { 'content-type': TYPES['.json'] }).end(JSON.stringify(old)); else if (fs.existsSync(f)) r.writeHead(200, { 'content-type': TYPES[path.extname(f)] }).end(fs.readFileSync(f)); else r.writeHead(404).end(); }).listen(8124);
   const b = await chromium.launch(), url = 'http://localhost:8124/', errs = [];
   const open = async (w, h, dark) => {
-    const c = await b.newContext({ viewport: { width: w, height: h }, colorScheme: dark ? 'dark' : 'light', deviceScaleFactor: 2, timezoneId: 'Atlantic/Canary' }), p = await c.newPage(); p.setDefaultTimeout(8000); let down = false, calls = 0;
+    const c = await b.newContext({ viewport: { width: w, height: h }, colorScheme: dark ? 'dark' : 'light', deviceScaleFactor: 2, timezoneId: 'Atlantic/Canary' }), p = await c.newPage(); p.setDefaultTimeout(8000); let down = false, down2 = false, calls = 0, calls2 = 0;
     p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
     await c.route('https://apidatos.ree.es/**', r => { calls++; if (down) return r.fulfill({ status: 403, body: '' }); const q = new URL(r.request().url()).searchParams; r.fulfill({ json: ree(q.get('start_date').slice(0, 10), q.get('end_date').slice(0, 10)), headers: { 'access-control-allow-origin': '*' } }); });
-    await p.clock.setFixedTime(L.at(today, '20:31')); return { c, p, calls: () => calls, down: v => { down = v; } };
+    await c.route('https://api.esios.ree.es/**', r => { calls2++; if (down2) return r.fulfill({ status: 403, body: '' }); const d = new URL(r.request().url()).searchParams.get('date'); r.fulfill({ json: { PVPC: all[d].map(x => ({ Dia: d.split('-').reverse().join('/'), PCB: (x * 1000).toFixed(2).replace('.', ',') })) }, headers: { 'access-control-allow-origin': '*' } }); });
+    await p.clock.setFixedTime(L.at(today, '20:31')); return { c, p, calls: () => calls, down: (v, w = v) => { down = v; down2 = w; }, calls2: () => calls2 };
   };
   const shot = async (p, n) => { const o = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); A(o <= 0, `${n} se sale ${o} px`); if (out) await p.screenshot({ path: path.join(out, n + '.png'), fullPage: true }); };
 
-  const { c, p, calls } = await open(390, 844, 0);
+  const o1 = await open(390, 844, 0), { c, p, calls } = o1;
   await p.goto(url); await p.waitForSelector('.dial'); await p.waitForFunction(d => JSON.parse(localStorage.getItem('luz.precios') || '{}')[d], tomorrow);
-  A.equal(calls(), 1, 'una sola petición para los días que faltan'); A.equal(await p.locator('[data-act=day][data-v=man]').isEnabled(), true);
+  A.equal(calls(), 1, 'una sola petición para los días que faltan'); await p.waitForTimeout(300); A.equal(o1.calls2(), 0, 'ESIOS solo si hace falta'); A.equal(await p.locator('[data-act=day][data-v=man]').isEnabled(), true);
   A.match(await p.textContent('.mid'), /Enchufa mañana\d\d:\d\d/); await shot(p, 'm-inicio');
   await p.goto(url + '#facturas'); await p.waitForSelector('text=Añade tus facturas'); await shot(p, 'm-vacio');
   // una factura a mano: errores, alta, corrección y borrado
@@ -37,5 +38,8 @@ if (!process.argv[3]) { const bills = []; let d = '2025-08-20'; for (let i = 0; 
 
   const d = await open(1200, 900, 1); d.down(true); await d.p.goto(url); await d.p.waitForSelector('.dial', { timeout: 3000 }); await d.p.waitForSelector('text=No consigo traer los nuevos', { timeout: 20000 }); await shot(d.p, 'd-sin-ree');
   d.down(false); await d.p.evaluate(() => dispatchEvent(new Event('online'))); await d.p.waitForFunction(k => JSON.parse(localStorage.getItem('luz.precios'))[k], tomorrow); await d.p.waitForTimeout(300); await shot(d.p, 'd-reloj');
+  // con el primer servidor caído, los precios llegan por ESIOS sin avisos de error
+  const e = await open(390, 844, 0); e.down(true, false); await e.p.goto(url); await e.p.waitForFunction(k => { const o = JSON.parse(localStorage.getItem('luz.precios') || '{}'); return k.every(d => o[d]); }, days.slice(-3)); await e.p.waitForTimeout(200);
+  A.equal(e.calls2(), 3); A.equal(await e.p.locator('text=/no responde|No consigo/').count(), 0); A.equal(await e.p.locator('[data-act=day][data-v=man]').isEnabled(), true); A.deepEqual(await e.p.evaluate(k => JSON.parse(localStorage.getItem('luz.precios'))[k], tomorrow), all[tomorrow]);
   A.deepEqual(errs, []); await b.close(); srv.close(); console.log('Navegador: correcto');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -145,6 +145,13 @@ const Luz = (() => {
     }
     return r;
   }
+  /* segunda fuente, ESIOS: un día por respuesta, €/MWh con coma decimal; PCB es la península, Baleares y Canarias */
+  function esios(j, d) {
+    const L = Array.isArray(j?.PVPC) ? j.PVPC : [], n = Math.round((at(addDays(d, 1)) - at(d)) / H), dia = d.split('-').reverse().join('/');
+    if (L.length !== n || L.some(x => x.Dia !== dia || typeof x.PCB !== 'string' || !x.PCB.trim())) return null;
+    const h = L.map(x => +(Number(x.PCB.replace(/\./g, '').replace(',', '.')) / 1000).toFixed(5));
+    return h.every(p => p > -1 && p < 5) ? h : null;
+  }
   /* texto del aviso de cada noche */
   function aviso(prices, cfg, now) {
     const P = plan(prices, cfg, now), L = [];
@@ -152,6 +159,6 @@ const Luz = (() => {
     const id = ideas(prices, cfg, now, P)[0];
     return L.join('\n') + (id ? `\n${id.t}. ${id.x}` : '');
   }
-  return { H, Q, BASE, parts, addDays, at, hm, eur, config, anual, BONO_FIN, tax, taxes, dur, index, cost, best, plan, block, ideas, aviso, pvpc, mean, dayWord };
+  return { H, Q, BASE, parts, addDays, at, hm, eur, config, anual, BONO_FIN, tax, taxes, dur, index, cost, best, plan, block, ideas, aviso, pvpc, esios, mean, dayWord };
 })();
 if (typeof module !== 'undefined') module.exports = Luz;

@@ -16,6 +16,9 @@ c.aparatos[0].kwh=100;A(L.plan(pr,c,now).items[0].nofit);A.deepEqual(L.plan({},c
 const day=(d,n,m)=>Array.from({length:n},(_,i)=>({datetime:new Date(L.at(d)+i*m*6e4).toISOString(),value:100+i}));
 const j={included:[{type:'PVPC',attributes:{values:[...day('2026-10-25',25,60),...day('2026-06-01',96,15),...day('2026-06-02',10,60)]}}]},r=L.pvpc(j);
 A.deepEqual(Object.keys(r).sort(),['2026-06-01','2026-10-25']);A.equal(r['2026-10-25'].length,25);A.equal(r['2026-10-25'][3],.103);A.equal(r['2026-06-01'][0],.1015);A.deepEqual(L.pvpc({}),{});
+// ESIOS: coma decimal, día de 25 horas, otro día o incompleto
+const E=(d,n)=>({PVPC:Array.from({length:n},(_,i)=>({Dia:d,Hora:String(i),PCB:i?'1'+i+',5':'1.234,56'}))}),e25=L.esios(E('25/10/2026',25),'2026-10-25');
+A.equal(e25.length,25);A.equal(e25[0],1.23456);A.equal(e25[2],.0125);A.equal(L.esios(E('25/10/2026',24),'2026-10-25'),null);A.equal(L.esios(E('01/06/2026',24),'2026-06-02'),null);A.equal(L.esios({message:'No hay datos'},'2026-06-01'),null);
 // bono social: tope anual de kWh y fecha de fin
 const f=[{inicio:'2026-01-01',fin:'2026-12-31',consumo:9522}],k=L.config({bono:42.5,bonoHasta:'2027-01-31',limite:4761},f,L.at('2027-01-31','12:00'));
 A.equal(k.ef,21.25);A.equal(L.config({bono:42.5,bonoHasta:'2027-01-31'},[],L.at('2027-02-01','12:00')).bonoHoy,35);A.equal(L.config(null).bono,0);
