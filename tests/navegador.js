@@ -1,0 +1,41 @@
+'use strict';
+/* Recorre la app en Chromium con Red Eléctrica simulada y datos ficticios.
+   node tests/navegador.js [carpeta para capturas] [copia que importar] */
+const { chromium } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path'), A = require('assert'), L = require('../docs/js/core.js');
+const root = path.join(__dirname, '../docs'), out = process.argv[2], TYPES = { '.css': 'text/css', '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+const all = JSON.parse(fs.readFileSync(path.join(root, 'precios/historico.json'))), days = Object.keys(all).sort(), tomorrow = days.at(-1), today = L.addDays(tomorrow, -1), old = Object.fromEntries(days.slice(0, -3).map(d => [d, all[d]]));
+const ree = (a, b) => ({ included: [{ type: 'PVPC', attributes: { values: days.filter(d => d >= a && d <= b).flatMap(d => all[d].map((p, i) => ({ datetime: new Date(L.at(d) + i * L.H).toISOString(), value: p * 1000 }))) } }] });
+const copy = process.argv[3] || path.join(require('os').tmpdir(), 'copia-ficticia.json');
+if (!process.argv[3]) { const bills = []; let d = '2025-08-20'; for (let i = 0; i < 16; i++) { const e = L.addDays(d, 30); bills.push({ inicio: d, fin: e, proveedor: i < 10 ? 'Octopus' : 'EnergiaXXI', importe: +(60 + 9 * Math.sin(i)).toFixed(2), consumo: 300 + 40 * (i % 4) }); d = e; } fs.writeFileSync(copy, JSON.stringify({ app: 'luz-de-casa', v: 1, bills, cfg: {} })); }
+(async () => {
+  const srv = http.createServer((q, r) => { const u = q.url.split('?')[0], f = path.join(root, u === '/' ? 'index.html' : u); if (u === '/precios/historico.json') r.writeHead(200, { 'content-type': TYPES['.json'] }).end(JSON.stringify(old)); else if (fs.existsSync(f)) r.writeHead(200, { 'content-type': TYPES[path.extname(f)] }).end(fs.readFileSync(f)); else r.writeHead(404).end(); }).listen(8124);
+  const b = await chromium.launch(), url = 'http://localhost:8124/', errs = [];
+  const open = async (w, h, dark) => {
+    const c = await b.newContext({ viewport: { width: w, height: h }, colorScheme: dark ? 'dark' : 'light', deviceScaleFactor: 2, timezoneId: 'Atlantic/Canary' }), p = await c.newPage(); p.setDefaultTimeout(8000); let down = false, calls = 0;
+    p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
+    await c.route('https://apidatos.ree.es/**', r => { calls++; if (down) return r.fulfill({ status: 403, body: '' }); const q = new URL(r.request().url()).searchParams; r.fulfill({ json: ree(q.get('start_date').slice(0, 10), q.get('end_date').slice(0, 10)), headers: { 'access-control-allow-origin': '*' } }); });
+    await p.clock.setFixedTime(L.at(today, '20:31')); return { c, p, calls: () => calls, down: v => { down = v; } };
+  };
+  const shot = async (p, n) => { const o = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); A(o <= 0, `${n} se sale ${o} px`); if (out) await p.screenshot({ path: path.join(out, n + '.png'), fullPage: true }); };
+
+  const { c, p, calls } = await open(390, 844, 0);
+  await p.goto(url); await p.waitForSelector('.dial'); await p.waitForFunction(d => JSON.parse(localStorage.getItem('luz.precios') || '{}')[d], tomorrow);
+  A.equal(calls(), 1, 'una sola petición para los días que faltan'); A.equal(await p.locator('[data-act=day][data-v=man]').isEnabled(), true);
+  A.match(await p.textContent('.mid'), /Enchufa mañana\d\d:\d\d/); await shot(p, 'm-inicio');
+  await p.goto(url + '#facturas'); await p.waitForSelector('text=Añade tus facturas'); await shot(p, 'm-vacio');
+  // una factura a mano: errores, alta, corrección y borrado
+  await p.click('[data-act=bill]'); await p.click('dialog .btn.pri'); A.match(await p.textContent('.err'), /fecha/); await p.fill('#b-ini', '2026-10-20'); await p.fill('#b-fin', '2026-11-20'); await p.fill('#b-imp', '60,06'); await p.fill('#b-kwh', '413'); await p.fill('#b-pro', 'Energía XXI'); if (out) await p.screenshot({ path: path.join(out, 'm-alta.png') }); await p.click('dialog .btn.pri');
+  await p.waitForSelector('text=Tienes 1 factura de luz'); await p.click('[data-act=bill]'); A.equal(await p.inputValue('#b-ini'), '2026-11-20'); await p.fill('#b-ini', '2026-11-01'); await p.fill('#b-fin', '2026-12-01'); await p.fill('#b-imp', '1'); await p.fill('#b-kwh', '1'); await p.click('dialog .btn.pri'); A.match(await p.textContent('.err'), /coincide/); await p.click('dialog [data-close]');
+  await p.click('#todas summary'); await p.click('.tb'); A.equal(await p.inputValue('#b-imp'), '60,06'); await p.click('[data-act=unbill]'); await p.waitForSelector('text=Añade tus facturas');
+  // copia: importar, recargar y exportar
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('[data-act=import]')]); await fc.setFiles(copy); await p.waitForSelector('#hist text'); await p.reload(); await p.waitForSelector('#hist text');
+  await p.waitForTimeout(300); await shot(p, 'm-facturas'); await p.click('[data-act=settings]'); await p.waitForTimeout(500); if (out) await p.screenshot({ path: path.join(out, 'm-ajustes.png') });
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('[data-act=export]')]), o = JSON.parse(fs.readFileSync(await dl.path())); A.equal(o.bills.length, JSON.parse(fs.readFileSync(copy)).bills.length); await p.click('dialog [data-close]');
+  await p.goto(url + '#precios'); await p.waitForSelector('#heat rect'); await shot(p, 'm-precios'); await p.goto(url + '#reloj'); await p.waitForSelector('.dial'); await shot(p, 'm-reloj');
+  // sin conexión, con lo guardado por el service worker
+  await p.evaluate(() => navigator.serviceWorker.ready); srv.close(); srv.closeAllConnections(); await c.setOffline(true); await p.reload(); await p.waitForSelector('.dial'); srv.listen(8124);
+
+  const d = await open(1200, 900, 1); d.down(true); await d.p.goto(url); await d.p.waitForSelector('.dial', { timeout: 3000 }); await d.p.waitForSelector('text=No consigo traer los nuevos', { timeout: 20000 }); await shot(d.p, 'd-sin-ree');
+  d.down(false); await d.p.evaluate(() => dispatchEvent(new Event('online'))); await d.p.waitForFunction(k => JSON.parse(localStorage.getItem('luz.precios'))[k], tomorrow); await d.p.waitForTimeout(300); await shot(d.p, 'd-reloj');
+  A.deepEqual(errs, []); await b.close(); srv.close(); console.log('Navegador: correcto');
+})().catch(e => { console.error(e); process.exit(1); });

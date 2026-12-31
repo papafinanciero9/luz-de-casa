@@ -1,0 +1,6 @@
+# Las copias de seguridad y las facturas llevan datos personales: nunca al repositorio
+luz-de-casa-*.json
+copia*.json
+*.pdf
+.DS_Store
+node_modules
