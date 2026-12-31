@@ -102,3 +102,5 @@ dialog[open]{display:flex;flex-direction:column;animation:up .4s var(--ease)}dia
 .night .btn{background:#ffffff1c;color:#eef5f5;box-shadow:none}.night .btn.pri{background:var(--low);color:#06231d}
 .tb{display:inline-flex;align-items:center;min-height:32px;margin:-6px 0;font-variant-numeric:tabular-nums;text-decoration:underline;text-decoration-color:var(--ln);text-underline-offset:4px}
 .fd input[type=date]{min-width:0}
+.side .unit,.kp+.unit,.wrap>.unit{max-width:340px}.wrap>.unit{margin-top:20px}.hint{font-size:13px;color:#a9c0c8;margin-top:-4px}
+.face .side .unit{grid-column:auto}

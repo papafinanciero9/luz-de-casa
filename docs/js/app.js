@@ -35,7 +35,7 @@ const okBill = b => b && isDay(b.inicio) && isDay(b.fin) && b.fin > b.inicio && 
 const cleanBills = a => (Array.isArray(a) ? a : []).filter(okBill).map(b => ({ inicio: b.inicio, fin: b.fin, proveedor: String(b.proveedor).slice(0, 30), importe: +b.importe, consumo: +b.consumo })).sort((a, b) => a.inicio < b.inicio ? -1 : 1);
 const mine = LS.get('luz.casa') || {};
 let prices = LS.get('luz.precios') || {}, bills = cleanBills(mine.bills), cfg = Luz.config(mine.cfg, bills), loaded = Object.keys(prices).length > 0, status = '', busy = false, fails = 0, nextTry = 0;
-const ui = { view: 'reloj', day: '24', sel: null, metric: 'importe', fixed: LS.get('luz.fija') ?? '', table: false };
+const ui = { view: 'reloj', day: '24', sel: null, metric: 'importe', fixed: LS.get('luz.fija') ?? '', raw: LS.get('luz.neto') === true, table: false };
 function save() { const ok = LS.set('luz.casa', { v: 1, bills, cfg }); if (!ok) toast('Este dispositivo no deja guardar los datos.'); try { navigator.storage?.persist?.(); } catch (e) {} return ok; }
 /* otra pestaña con la app abierta */
 addEventListener('storage', e => { if (e.key === 'luz.casa' && e.newValue) { const o = LS.get('luz.casa') || {}; bills = cleanBills(o.bills); cfg = Luz.config(o.cfg, bills); render(); } });
@@ -97,7 +97,7 @@ function dialSVG(S, P, now) {
   return `<svg viewBox="0 0 400 400" role="img" aria-label="Reloj de 24 horas con el precio de cada hora. La lista completa está más abajo.">${o}</svg>`;
 }
 function viewReloj(now) {
-  const P = Luz.plan(prices, cfg, now), k = Luz.tax(cfg), today = parts(now).d, tom = addDays(today, 1), hasTom = !!prices[tom];
+  const P = Luz.plan(prices, cfg, now), k = uk(), today = parts(now).d, tom = addDays(today, 1), hasTom = !!prices[tom];
   if (!P.ix.days.length) return `<div class="night"><div class="wrap"><h2 class="title">Aún no hay precios</h2><p class="lead">${esc(status || 'Los estoy pidiendo a Red Eléctrica.')}</p></div></div>`;
   if (ui.day === 'man' && !hasTom) ui.day = '24';
   const S = slots(P, now); if (!S.L.some(x => x.t === ui.sel)) ui.sel = null;
@@ -122,18 +122,22 @@ function viewReloj(now) {
     <div class="side"><h2>${head}</h2>
       ${note ? `<p class="note">${esc(note)}</p>` : ''}
       ${car ? `<div class="load"><p><b>${num(car.a.kwh)} kWh</b><span class="mu">${num(car.h, 2)} h de carga</span></p><button data-act="load" data-n="-5" aria-label="Cargar 5 kWh menos">${ic('minus')}</button><button data-act="load" data-n="5" aria-label="Cargar 5 kWh más">${ic('plus')}</button></div>` : ''}
-      <div class="trio"><div><span>Ahora</span><b>${cur == null ? '–' : eur(cur * k, 3)}</b></div>${lo ? `<div><span>Mínimo, ${parts(lo.t).h} h</span><b>${eur(lo.p * k, 3)}</b></div><div><span>Máximo, ${parts(hi.t).h} h</span><b>${eur(hi.p * k, 3)}</b></div>` : ''}</div>${setup}</div>
+      ${unit('unit')}
+      <div class="trio"><div><span>Ahora</span><b>${cur == null ? '–' : eur(cur * k, ud())}</b></div>${lo ? `<div><span>Mínimo, ${parts(lo.t).h} h</span><b>${eur(lo.p * k, ud())}</b></div><div><span>Máximo, ${parts(hi.t).h} h</span><b>${eur(hi.p * k, ud())}</b></div>` : ''}</div>${ui.raw ? '<p class="hint">Precio del kWh sin impuestos ni bono social. Los costes de cada aparato son siempre lo que pagas tú.</p>' : ''}${setup}</div>
     <div class="key"><span><i style="background:var(--low)"></i>Barata</span><span><i style="background:var(--mid)"></i>Media</span><span><i style="background:var(--high)"></i>Cara</span><span><i style="background:#fff;height:5px;width:16px"></i>Carga del coche</span></div>
   </div></div>
   <div class="wrap"><div class="two"><section><h2 class="sec">Cuándo poner cada cosa</h2><p>El ahorro es frente a la peor hora de las que ya tienen precio. Toca un aparato para ajustarlo.</p><ul>${P.items.map(row).join('')}</ul>${cfg.potencia ? '' : `<div style="padding-top:10px"><button class="btn" data-act="settings">${ic('plug')}Dime tu potencia contratada</button><p class="fine">Con ella evito que el coche y otro aparato coincidan y salte la luz.</p></div>`}</section>
   <section><h2 class="sec">Lo que yo haría</h2><p>Propuestas calculadas con los precios publicados y tus facturas.</p><div>${ideas.map(i => `<div class="idea"><i class="${/up|ban/.test(i.ic) ? 'w' : ''}">${ic(i.ic)}</i><p><b>${esc(i.t)}</b>${esc(i.x)}</p></div>`).join('') || '<p class="mu">Hoy no hay nada que destacar.</p>'}</div></section></div>
-  <details id="horas" ${ui.table ? 'open' : ''}><summary>Ver todas las horas en una lista</summary><ul class="hrs">${S.L.map(x => `<li><i style="background:var(--${x.c || 'ln'})"></i>${hm(x.t)}<b>${x.p == null ? 'sin publicar' : eur(x.p * k, 3)}</b></li>`).join('')}</ul></details>
-  <p class="fine">Precio PVPC de Red Eléctrica por kWh, con impuesto eléctrico (${num(cfg.iee, 2)} %) e IVA (${num(cfg.iva)} %)${cfg.bono ? ` y tu bono social del ${num(cfg.bonoHoy)} %${cfg.ef < cfg.bonoHoy - .05 ? `, que se queda en un ${num(cfg.ef)} % de media porque pasas del límite de kWh` : ''}` : ''}. No incluye la potencia ni el alquiler del contador.</p></div>`;
+  <details id="horas" ${ui.table ? 'open' : ''}><summary>Ver todas las horas en una lista</summary><ul class="hrs">${S.L.map(x => `<li><i style="background:var(--${x.c || 'ln'})"></i>${hm(x.t)}<b>${x.p == null ? 'sin publicar' : eur(x.p * k, ud())}</b></li>`).join('')}</ul></details>
+  <p class="fine">${ui.raw ? 'Los costes parten del' : 'El precio de cada hora es el'} PVPC de Red Eléctrica con impuesto eléctrico (${num(cfg.iee, 2)} %) e IVA (${num(cfg.iva)} %)${cfg.bono ? ` y tu bono social del ${num(cfg.bonoHoy)} %${cfg.ef < cfg.bonoHoy - .05 ? `, que se queda en un ${num(cfg.ef)} % de media porque pasas del límite de kWh` : ''}` : ''}. No incluye la potencia ni el alquiler del contador.</p></div>`;
 }
 
 /* ---------- facturas: cuentas ---------- */
 const days = b => (Date.parse(b.fin) - Date.parse(b.inicio)) / 864e5, sum = (a, f) => a.reduce((s, x) => s + f(x), 0), ppk = a => sum(a, b => b.importe) / sum(a, b => b.consumo);
 const pl = n => n === 1 ? '1 factura' : n + ' facturas';
+/* precio por kWh: lo que se paga (impuestos y bono) o el publicado, que es el que enseñan otras apps */
+const uk = () => ui.raw ? 1 : Luz.tax(cfg), ud = () => ui.raw ? 5 : 3;
+const unit = c => `<div class="seg ${c}" role="group" aria-label="Qué precio enseñar"><button data-act="raw" data-v="0" aria-pressed="${!ui.raw}">Lo que pago</button><button data-act="raw" data-v="1" aria-pressed="${!!ui.raw}">Sin impuestos</button></div>`;
 const lastBill = () => bills.at(-1);
 function yearAgo(b) { const m = Date.parse(addDays(b.inicio, -365)) + days(b) * 432e5; return bills.find(x => days(x) > 20 && Date.parse(x.inicio) <= m && Date.parse(x.fin) > m); }
 function switchSave() {
@@ -159,17 +163,17 @@ function billIdeas() {
 /* ---------- precios ---------- */
 function viewPrecios(now) {
   const D = Object.keys(prices).sort(); if (!D.length) return viewReloj(now);
-  const k = Luz.tax(cfg), L = D.slice(-30), prof = Array.from({ length: 24 }, (_, h) => mean(L.map(d => prices[d][Math.min(h, prices[d].length - 1)]))), pmin = prof.indexOf(Math.min(...prof)), pmax = prof.indexOf(Math.max(...prof));
+  const k = uk(), L = D.slice(-30), prof = Array.from({ length: 24 }, (_, h) => mean(L.map(d => prices[d][Math.min(h, prices[d].length - 1)]))), pmin = prof.indexOf(Math.min(...prof)), pmax = prof.indexOf(Math.max(...prof));
   const avg = mean(L.map(d => mean(prices[d]))), months = {}; for (const d of D) (months[d.slice(0, 7)] ??= []).push(mean(prices[d]));
   const M = Object.entries(months).filter(([, a]) => a.length > 4).slice(-13).map(([m, a]) => [m, mean(a) * k, a.length]), mx = Math.max(...M.map(m => m[1]));
   const best3 = [...prof.keys()].sort((a, b) => prof[a] - prof[b]).slice(0, 3).sort((a, b) => a - b), gap = (1 - prof[pmin] / prof[pmax]) * 100;
   const cc = cfg.aparatos.find(a => a.id === 'coche'), h = cc && Luz.dur(cc);
-  let car = ''; if (cc && L.length > 13) { let b = 0, w = 0, n = 0; for (const d of L) { const ix = { get: t => prices[d][Math.floor((t - at(d)) / H)] ?? null }; let lo = 1e9, s0 = at(d); for (let i = 0; i + h <= 24; i++) { const c = Luz.cost(ix.get, s0 + i * H, h, cc.kwh); if (c != null) lo = Math.min(lo, c); } const e = Luz.cost(ix.get, at(d, '19:00'), Math.min(h, 4), cc.kwh); if (e != null && lo < 1e9) { b += lo; w += e; n++; } } if (n) car = `<div><span>Cargar bien el coche</span><b>${eur((w - b) / n * k)}</b><small>de ahorro medio por carga frente a enchufarlo a las 19 h</small></div>`; }
+  let car = ''; if (cc && L.length > 13) { let b = 0, w = 0, n = 0; for (const d of L) { const ix = { get: t => prices[d][Math.floor((t - at(d)) / H)] ?? null }; let lo = 1e9, s0 = at(d); for (let i = 0; i + h <= 24; i++) { const c = Luz.cost(ix.get, s0 + i * H, h, cc.kwh); if (c != null) lo = Math.min(lo, c); } const e = Luz.cost(ix.get, at(d, '19:00'), Math.min(h, 4), cc.kwh); if (e != null && lo < 1e9) { b += lo; w += e; n++; } } if (n) car = `<div><span>Cargar bien el coche</span><b>${eur((w - b) / n * Luz.tax(cfg))}</b><small>de ahorro medio por carga frente a enchufarlo a las 19 h</small></div>`; }
   return `<div class="night"><div class="wrap"><h2 class="title">La hora más barata suele ser a la${pmin === 1 ? '' : 's'} ${pmin}</h2><p class="lead">Media de los últimos ${L.length} días. A las ${pmax} la luz cuesta ${gap >= 50 ? num(prof[pmax] / prof[pmin]) + ' veces más' : 'un ' + Math.round((prof[pmax] / prof[pmin] - 1) * 100) + ' % más'}.</p>
-  <div class="kp"><div><span>Precio medio</span><b>${eur(avg * k, 3)}</b><small>por kWh, ${L.length} días</small></div><div><span>Horas más baratas</span><b>${best3.map(x => x + ' h').join(', ')}</b><small>de media</small></div>${car}</div></div></div>
+  ${unit('unit')}<div class="kp"><div><span>Precio medio</span><b>${eur(avg * k, ud())}</b><small>por kWh, ${L.length} días</small></div><div><span>Horas más baratas</span><b>${best3.map(x => x + ' h').join(', ')}</b><small>de media</small></div>${car}</div></div></div>
   <div class="wrap"><section><h2 class="sec">Los últimos ${L.length} días, hora a hora</h2><p>Cada fila es un día y cada columna una hora. Cuanto más intenso el color, más cara.</p><div class="panel"><svg class="g" id="heat" role="img" aria-label="Mapa de precios por día y hora"></svg><div class="ramp"><span id="r0"></span><i></i><span id="r1"></span></div></div></section>
-  <div class="two"><section><h2 class="sec">Un día medio</h2><p>Precio de cada hora, con impuestos.</p><svg class="g" id="prof" role="img" aria-label="Precio medio por hora"></svg></section>
-  <section><h2 class="sec">Mes a mes</h2><p>Precio medio del PVPC, con los impuestos de hoy.</p><ul class="bars">${M.map(([m, v, n]) => `<li><span>${MES[+m.slice(5) - 1]} ${m.slice(2, 4)}</span><u style="width:${Math.max(1, v / mx * 100)}%;background:var(--ac)"></u><b>${eur(v, 3)}</b></li>`).join('')}</ul></section></div>
+  <div class="two"><section><h2 class="sec">Un día medio</h2><p>Precio de cada hora, ${ui.raw ? 'sin impuestos' : 'con impuestos'}.</p><svg class="g" id="prof" role="img" aria-label="Precio medio por hora"></svg></section>
+  <section><h2 class="sec">Mes a mes</h2><p>Precio medio del PVPC, ${ui.raw ? 'sin impuestos' : 'con los impuestos de hoy'}.</p><ul class="bars">${M.map(([m, v, n]) => `<li><span>${MES[+m.slice(5) - 1]} ${m.slice(2, 4)}</span><u style="width:${Math.max(1, v / mx * 100)}%;background:var(--ac)"></u><b>${eur(v, 3)}</b></li>`).join('')}</ul></section></div>
   <section><h2 class="sec">¿Te ofrecen una tarifa fija?</h2><p>Escribe el precio del kWh sin impuestos, tal como viene en la oferta, y lo comparo con el PVPC de los días guardados.</p><div class="panel cmp"><label class="fd" for="fija" style="max-width:260px">Precio de la oferta, €/kWh<input id="fija" inputmode="decimal" placeholder="0,119" value="${esc(ui.fixed)}" autocomplete="off"></label><output id="fout" for="fija"></output></div></section></div>`;
 }
 function fixedOut() {
@@ -202,18 +206,18 @@ const tipAt = (e, t) => { const d = $('#tip'); d.textContent = t; d.hidden = fal
 const hideTip = () => { $('#tip').hidden = true; };
 function hover(el, f) { el.onpointermove = el.onpointerdown = e => { const r = el.getBoundingClientRect(), t = f(e.clientX - r.left, e.clientY - r.top); t ? tipAt(e, t) : hideTip(); }; el.onpointerleave = hideTip; }
 function draw() {
-  const k = Luz.tax(cfg), heat = $('#heat'), prof = $('#prof'), hist = $('#hist');
+  const k = uk(), heat = $('#heat'), prof = $('#prof'), hist = $('#hist');
   if (heat) {
     const L = Object.keys(prices).sort().slice(-30).reverse(), W = heat.clientWidth, x0 = 56, cw = (W - x0) / 24, rh = 17, all = L.flatMap(d => prices[d]).sort((a, b) => a - b), lo = all[Math.floor(all.length * .02)], hi = all[Math.floor(all.length * .98)]; let o = '';
     for (let h = 0; h < 24; h += W < 500 ? 6 : 3) o += `<text x="${x0 + h * cw}" y="11">${h} h</text>`;
     L.forEach((d, r) => { const y = 20 + r * rh, wd = new Date(d + 'T12:00Z').getUTCDay(); if (r % 3 === 0) o += `<text x="0" y="${y + 13}">${dia(d)}</text>`; const n = prices[d].length; prices[d].forEach((p, h) => { const f = Math.min(1, Math.max(0, (p - lo) / (hi - lo || 1))); o += `<rect x="${(x0 + h * (W - x0) / n).toFixed(1)}" y="${y}" width="${((W - x0) / n - 1.5).toFixed(1)}" height="${rh - 1.5}" rx="2" fill="color-mix(in oklab,var(--h1) ${Math.round(f * 100)}%,var(--h0))"/>`; }); });
     heat.style.height = 20 + L.length * rh + 'px'; heat.innerHTML = o; $('#r0').textContent = eur(lo * k, 2); $('#r1').textContent = eur(hi * k, 2);
-    hover(heat, (x, y) => { const d = L[Math.floor((y - 20) / rh)]; if (!d || x < x0) return; const i = Math.floor((x - x0) / (W - x0) * prices[d].length), p = prices[d][i]; return p == null ? null : `${dia(d)}, ${hm(at(d) + i * H)}\n${eur(p * k, 3)} el kWh`; });
+    hover(heat, (x, y) => { const d = L[Math.floor((y - 20) / rh)]; if (!d || x < x0) return; const i = Math.floor((x - x0) / (W - x0) * prices[d].length), p = prices[d][i]; return p == null ? null : `${dia(d)}, ${hm(at(d) + i * H)}\n${eur(p * k, ud())} el kWh`; });
   }
   if (prof) {
     const L = Object.keys(prices).sort().slice(-30), v = Array.from({ length: 24 }, (_, h) => mean(L.map(d => prices[d][Math.min(h, prices[d].length - 1)])) * k), W = prof.clientWidth, Ht = 210, m = Math.max(...v), lo = v.indexOf(Math.min(...v)), hi = v.indexOf(m), cw = W / 24; let o = `<path d="M0 ${Ht - 24}H${W}" stroke="var(--ln)"/>`;
     v.forEach((p, h) => { const bh = Math.max(2, p / m * (Ht - 52)), y = Ht - 24 - bh; o += `<rect x="${h * cw + 1}" y="${y}" width="${cw - 2}" height="${bh}" rx="${Math.min(4, cw / 3)}" fill="var(--${h === lo ? 'ac' : h === hi ? 'warm' : 'mid'})" ${h === lo || h === hi ? '' : 'opacity=".5"'}/>`; if (h % 6 === 0) o += `<text x="${h * cw}" y="${Ht - 6}">${h} h</text>`; if (h === lo || h === hi) o += `<text x="${Math.min(W - 26, Math.max(26, h * cw + cw / 2))}" y="${y - 7}" text-anchor="middle" style="fill:var(--ink);font-weight:640">${num(p, 3)}</text>`; });
-    prof.style.height = Ht + 'px'; prof.innerHTML = o; hover(prof, x => { const h = Math.floor(x / cw); return v[h] == null ? null : `${h} a ${h + 1} h\n${eur(v[h], 3)} el kWh`; });
+    prof.style.height = Ht + 'px'; prof.innerHTML = o; hover(prof, x => { const h = Math.floor(x / cw); return v[h] == null ? null : `${h} a ${h + 1} h\n${eur(v[h], ud())} el kWh`; });
   }
   if (hist) {
     const B = bills.filter(b => days(b) >= 15); if (B.length < 2) { hist.style.height = '40px'; hist.innerHTML = '<text x="0" y="24">La gráfica empieza con dos facturas.</text>'; return fixedOut(); }
@@ -299,7 +303,7 @@ function render() {
   hideTip(); draw();
 }
 const ACT = {
-  nav: d => { if (location.hash !== '#' + d.v) location.hash = d.v; else route(); }, day: d => { ui.day = d.v; ui.sel = null; render(); }, metric: d => { ui.metric = d.v; render(); },
+  nav: d => { if (location.hash !== '#' + d.v) location.hash = d.v; else route(); }, day: d => { ui.day = d.v; ui.sel = null; render(); }, metric: d => { ui.metric = d.v; render(); }, raw: d => { ui.raw = d.v === '1'; LS.set('luz.neto', ui.raw); render(); },
   load: d => { const a = cfg.aparatos.find(x => x.id === 'coche'); a.kwh = Math.min(100, Math.max(5, Math.round((a.kwh + +d.n) / 5) * 5)); save(); render(); },
   edit: d => editSheet(d.id), settings: () => settingsSheet(), bill: d => billSheet(+d.n), export: exportCopy, import: importCopy,
   unbill: d => { const old = bills; if (!confirm('¿Borrar esta factura?')) return; bills = old.filter((_, i) => i !== +d.n); cfg = Luz.config(cfg, bills); save(); $('dialog[open] [data-close]').click(); render(); toast('Factura borrada'); },
