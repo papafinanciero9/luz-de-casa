@@ -14,4 +14,4 @@ Cuándo cargar el coche eléctrico y poner la lavadora, el lavavajillas y la sec
 | `tests/calculo.js` | Pruebas del cálculo: `node tests/calculo.js` |
 | `tests/navegador.js` | Recorre la app en Chromium: `node tests/navegador.js` (necesita Playwright) |
 
-Las horas son peninsulares y tienen en cuenta los días de 23 y 25 horas. La tipografía es [Inter](https://rsms.me/inter/) (licencia OFL).
+Las horas son peninsulares y tienen en cuenta los días de 23 y 25 horas. Los festivos nacionales cuentan como fin de semana para el horario del coche; los autonómicos y locales, no. La tipografía es [Inter](https://rsms.me/inter/) (licencia OFL).

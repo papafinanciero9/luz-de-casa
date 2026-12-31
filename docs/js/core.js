@@ -72,14 +72,22 @@ const Luz = (() => {
     while (t < e - 1) { const n = Math.min(e, Math.floor(t / H) * H + H), p = get(t); if (p == null) return null; c += p * (n - t) / H * kwh / hours; t = n; }
     return c;
   }
+  /* festivos de toda España: los de fecha fija y el Viernes Santo, dos días antes del Domingo de Pascua */
+  const FIJOS = ['01-01', '01-06', '05-01', '08-15', '10-12', '11-01', '12-06', '12-08', '12-25'];
+  function pascua(y) {
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - (b >> 2) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30, l = (32 + 2 * (b % 4) + 2 * (c >> 2) - h - c % 4) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114;
+    return `${y}-${String(Math.floor(n / 31)).padStart(2, '0')}-${String(n % 31 + 1).padStart(2, '0')}`;
+  }
+  const festivo = d => FIJOS.includes(d.slice(5)) || d === addDays(pascua(+d.slice(0, 4)), -2);
+  const libre = d => [0, 6].includes(new Date(d + 'T12:00:00Z').getUTCDay()) || festivo(d);
   const windows = (a, now) => {
     const today = parts(now).d, out = [];
     if (a.from === a.to) return [[now, Infinity]];
-    if (a.finde) { /* ratos seguidos en casa: sábado y domingo enteros, el resto según el horario */
+    if (a.finde) { /* ratos seguidos en casa: sábados, domingos y festivos enteros, el resto según el horario */
       const add = (s, e) => { const l = out.at(-1); if (l && l[1] === s) l[1] = e; else out.push([s, e]); };
       for (let k = -1; k <= 7; k++) {
-        const d = addDays(today, k), w = new Date(d + 'T12:00:00Z').getUTCDay(), s = at(d), e = at(addDays(d, 1));
-        if (w === 0 || w === 6) add(s, e); else if (a.to > a.from) add(at(d, a.from), at(d, a.to)); else { if (a.to > '00:00') add(s, at(d, a.to)); add(at(d, a.from), e); }
+        const d = addDays(today, k), s = at(d), e = at(addDays(d, 1));
+        if (libre(d)) add(s, e); else if (a.to > a.from) add(at(d, a.from), at(d, a.to)); else { if (a.to > '00:00') add(s, at(d, a.to)); add(at(d, a.from), e); }
       }
       return out.filter(([, e]) => e > now).map(([s, e]) => [Math.max(s, now), e]);
     }
@@ -175,6 +183,6 @@ const Luz = (() => {
     const id = ideas(prices, cfg, now, P)[0];
     return L.join('\n') + (id ? `\n${id.t}. ${id.x}` : '');
   }
-  return { H, Q, BASE, parts, addDays, at, hm, eur, config, anual, BONO_FIN, tax, taxes, dur, index, cost, best, plan, block, ideas, aviso, pvpc, esios, mean, dayWord };
+  return { H, Q, BASE, parts, addDays, at, hm, eur, config, anual, BONO_FIN, tax, taxes, dur, index, cost, best, plan, block, ideas, festivo, aviso, pvpc, esios, mean, dayWord };
 })();
 if (typeof module !== 'undefined') module.exports = Luz;
