@@ -27,7 +27,7 @@ const Luz = (() => {
   const BASE = {
     v: 1, iva: 21, iee: 5.1127, bono: 0, bonoHasta: '', limite: 4761, potencia: null, listo: false,
     aparatos: [
-      { id: 'coche', n: 'Coche', ic: 'car', kwh: 15, kw: 3.7, from: '22:00', to: '08:00', on: true },
+      { id: 'coche', n: 'Coche', ic: 'car', kwh: 15, kw: 3.7, from: '16:00', to: '07:00', finde: true, on: true },
       { id: 'lavadora', n: 'Lavadora', ic: 'washer', kwh: 0.9, h: 2, kw: 2, from: '08:00', to: '22:00', on: true },
       { id: 'lavavajillas', n: 'Lavavajillas', ic: 'dish', kwh: 1.1, h: 3, kw: 1.8, from: '00:00', to: '00:00', on: true },
       { id: 'secadora', n: 'Secadora', ic: 'dryer', kwh: 1.8, h: 2, kw: 1, from: '08:00', to: '22:00', on: true }
@@ -47,8 +47,10 @@ const Luz = (() => {
     c.iva = num(o.iva, c.iva, 0, 40); c.iee = num(o.iee, c.iee, 0, 20); c.bono = num(o.bono, 0, 0, 80); c.limite = num(o.limite, 4761, 1, 50000); c.bonoHasta = /^\d{4}-\d\d-\d\d$/.test(o.bonoHasta) ? o.bonoHasta : ''; c.potencia = num(o.potencia, null, 0.5, 50); c.listo = !!o.listo;
     if (Array.isArray(o.aparatos) && o.aparatos.length) c.aparatos = o.aparatos.map(a => ({
       id: String(a.id), n: String(a.n || 'Aparato').slice(0, 24), ic: String(a.ic || 'plug'), kwh: num(a.kwh, 1, .1, 150), kw: num(a.kw, 1, .1, 22),
-      ...(a.id === 'coche' ? {} : { h: num(a.h, 1, .25, 12) }), from: time(a.from, '00:00'), to: time(a.to, '00:00'), on: a.on !== false
+      ...(a.id === 'coche' ? {} : { h: num(a.h, 1, .25, 12) }), from: time(a.from, '00:00'), to: time(a.to, '00:00'), ...(a.id === 'coche' ? { finde: a.finde !== false } : {}), on: a.on !== false
     }));
+    /* ajustes guardados antes de separar el fin de semana: si tenían el horario supuesto, pasa al nuevo */
+    for (const [i, a] of c.aparatos.entries()) if (a.id === 'coche' && o.aparatos?.[i]?.finde === undefined && a.from === '22:00' && a.to === '08:00') Object.assign(a, { from: '16:00', to: '07:00' });
     return descuento(c, bills, now);
   }
   const taxes = c => (1 + c.iee / 100) * (1 + c.iva / 100), tax = c => taxes(c) * (1 - (c.ef || 0) / 100); /* tax incluye el bono social */
@@ -73,9 +75,23 @@ const Luz = (() => {
   const windows = (a, now) => {
     const today = parts(now).d, out = [];
     if (a.from === a.to) return [[now, Infinity]];
+    if (a.finde) { /* ratos seguidos en casa: sábado y domingo enteros, el resto según el horario */
+      const add = (s, e) => { const l = out.at(-1); if (l && l[1] === s) l[1] = e; else out.push([s, e]); };
+      for (let k = -1; k <= 7; k++) {
+        const d = addDays(today, k), w = new Date(d + 'T12:00:00Z').getUTCDay(), s = at(d), e = at(addDays(d, 1));
+        if (w === 0 || w === 6) add(s, e); else if (a.to > a.from) add(at(d, a.from), at(d, a.to)); else { if (a.to > '00:00') add(s, at(d, a.to)); add(at(d, a.from), e); }
+      }
+      return out.filter(([, e]) => e > now).map(([s, e]) => [Math.max(s, now), e]);
+    }
     for (let k = -1; k <= 2; k++) { const d = addDays(today, k), s = at(d, a.from), e = at(a.to <= a.from ? addDays(d, 1) : d, a.to); if (e > now) out.push([Math.max(s, now), e]); }
     return out;
   };
+  /* primer rato en casa en el que cabe la carga. Si es largo, como un fin de semana, llega hasta donde hay precios o hasta la mañana siguiente */
+  function stay(ix, a, now) {
+    const L = dur(a) * H, w = windows(a, now).find(([s, e]) => e - Math.ceil(s / Q) * Q >= L); if (!w || a.from === a.to) return w;
+    let d = parts(w[0]).d; while (at(d, a.to) < w[0] + L + Q) d = addDays(d, 1);
+    return [w[0], Math.min(w[1], Math.max(ix.end, at(d, a.to)))];
+  }
   /* mejor hueco para un aparato; busy = lo ya colocado, para no saltar los plomos */
   function best(ix, a, now, cfg, busy = []) {
     const h = dur(a), L = h * H, W = windows(a, now), k = tax(cfg);
@@ -92,7 +108,7 @@ const Luz = (() => {
     const fit = W.filter(([s, e]) => e - Math.ceil(s / Q) * Q >= L);
     if (!fit.length) return { a, h, nofit: true };
     let r = null, est = false;
-    if (a.id === 'coche' && a.from !== a.to) { const w = fit[0]; est = w[1] > ix.end; r = scan(est ? ix.guess : ix.get, [w]); }
+    if (a.id === 'coche' && a.from !== a.to) { const w = stay(ix, a, now); r = scan(w[1] > ix.end ? ix.guess : ix.get, [w]); est = !!r && r.s + L > ix.end; }
     else { r = scan(ix.get, fit.map(([s, e]) => [s, Math.min(e, ix.end)])); if (!r) { est = true; r = scan(ix.guess, fit.map(([s, e]) => [s, Math.min(e, now + 36 * H)])); } }
     if (!r) return { a, h, nofit: true };
     let worst = 0; for (let s = Math.ceil(now / Q) * Q; s + L <= ix.end; s += Q) { const c = cost(ix.get, s, h, a.kwh); if (c > worst) worst = c; }
@@ -120,7 +136,7 @@ const Luz = (() => {
     if (car && !car.nofit && !car.est) {
       const free = best(ix, { ...car.a, from: '00:00', to: '00:00' }, now, cfg), dif = car.cost - (free.cost ?? Infinity);
       if (!free.est && dif > .1 && dif > car.cost * .08) out.push({ ic: 'sun', t: `El coche sale mejor fuera de tu horario`, x: `Si puedes tenerlo enchufado ${dayWord(free.start, now)} de ${hm(free.start)} a ${hm(free.end)}, pagas ${eur(free.cost)} en vez de ${eur(car.cost)}.` });
-      const w = windows(car.a, now).find(([s, e]) => e - s >= car.h * H), hs = [];
+      const w = stay(ix, car.a, now), hs = [];
       if (w) for (let t = Math.ceil(w[0] / H) * H; t + H <= Math.min(w[1], ix.end); t += H) hs.push(ix.get(t));
       hs.sort((a, b) => a - b); let left = car.h, c = 0; for (const p of hs) { const u = Math.min(1, left); c += p * u * car.a.kwh / car.h; left -= u; if (left <= 0) break; }
       if (left <= 0 && car.cost - c * k > .1) out.push({ ic: 'split', t: 'Partir la carga ahorra algo más', x: `Cargando solo en las horas más baratas de tu horario, aunque no sean seguidas, bajarías otros ${eur(car.cost - c * k)}.` });

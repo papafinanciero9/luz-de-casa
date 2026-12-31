@@ -33,6 +33,8 @@ if (!process.argv[3]) { const bills = []; let d = '2025-08-20'; for (let i = 0; 
   await p.waitForTimeout(300); await shot(p, 'm-facturas'); await p.click('[data-act=settings]'); await p.waitForTimeout(500); if (out) await p.screenshot({ path: path.join(out, 'm-ajustes.png') });
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('[data-act=export]')]), o = JSON.parse(fs.readFileSync(await dl.path())); A.equal(o.bills.length, JSON.parse(fs.readFileSync(copy)).bills.length); await p.click('dialog [data-close]');
   await p.goto(url + '#precios'); await p.waitForSelector('#heat rect'); await shot(p, 'm-precios'); await p.goto(url + '#reloj'); await p.waitForSelector('.dial'); await shot(p, 'm-reloj');
+  // horario del coche
+  await p.click('.row[data-id=coche]'); A.equal(await p.inputValue('#e-from'), '16:00'); A.equal(await p.inputValue('#e-to'), '07:00'); A(await p.isChecked('#e-finde')); await p.waitForTimeout(500); if (out) await p.screenshot({ path: path.join(out, 'm-coche.png') }); await p.click('dialog [data-close]');
   // precio publicado, sin impuestos: cambia el kWh y no lo que cuesta cada aparato
   const cost = await p.textContent('.row .a b'); await p.click('[data-act=raw][data-v="1"]'); A.equal(await p.textContent('.row .a b'), cost); const cinco = all[today][20].toFixed(5).replace('.', ',');
   A((await p.textContent('.trio b')).startsWith(cinco), 'cinco decimales'); await p.waitForTimeout(100); await shot(p, 'm-neto'); await p.reload(); await p.waitForSelector('.trio'); A((await p.textContent('.trio b')).startsWith(cinco), 'se recuerda');

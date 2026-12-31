@@ -7,11 +7,11 @@ const base=[90,85,80,70,75,85,110,140,190,170,210,200,190,180,120,110,115,130,23
 const pr={'2026-12-30':base,'2026-12-31':base,'2027-01-01':base.map(x=>x*.8)},c=L.config();
 const now=L.at('2026-12-31','20:31'),P=L.plan(pr,c,now);
 // fuerza bruta del coche
-let b=null;for(let s=L.at('2026-12-31','22:00');s+4.25*L.H<=L.at('2027-01-01','08:00');s+=9e5){const v=L.cost(P.ix.get,s,4.25,15);if(!b||v<b.v-1e-9)b={s,v}}
+let b=null;for(let s=L.at('2026-12-31','20:45');s+4.25*L.H<=L.at('2027-01-01','07:00');s+=9e5){const v=L.cost(P.ix.get,s,4.25,15);if(!b||v<b.v-1e-9)b={s,v}}
 A.equal(P.items[0].start,b.s);A(Math.abs(P.items[0].cost-b.v*L.tax(c))<1e-9);
 const am=L.plan({'2026-12-30':base,'2026-12-31':base},c,L.at('2026-12-31','10:00'));A(am.items[0].est);
 c.potencia=4.6;const p2=L.plan(pr,c,now).items;for(const x of p2)for(const y of p2)if(x!==y&&x.start<y.end&&x.end>y.start)A(x.kw+y.kw+.3<=4.6);
-c.aparatos[0].kwh=100;A(L.plan(pr,c,now).items[0].nofit);A.deepEqual(L.plan({},c,now).items,[]);
+c.aparatos[0].finde=false;c.aparatos[0].kwh=100;A(L.plan(pr,c,now).items[0].nofit);A.deepEqual(L.plan({},c,now).items,[]);
 // lectura de la respuesta de Red Eléctrica: por horas, por cuartos de hora y con un día incompleto
 const day=(d,n,m)=>Array.from({length:n},(_,i)=>({datetime:new Date(L.at(d)+i*m*6e4).toISOString(),value:100+i}));
 const j={included:[{type:'PVPC',attributes:{values:[...day('2026-10-25',25,60),...day('2026-06-01',96,15),...day('2026-06-02',10,60)]}}]},r=L.pvpc(j);
@@ -24,4 +24,15 @@ const f=[{inicio:'2026-01-01',fin:'2026-12-31',consumo:9522}],k=L.config({bono:4
 A.equal(k.ef,21.25);A.equal(L.config({bono:42.5,bonoHasta:'2027-01-31'},[],L.at('2027-02-01','12:00')).bonoHoy,35);A.equal(L.config(null).bono,0);
 // el histórico que viene con la app
 const h=require('../docs/precios/historico.json');for(const d in h)A.equal(h[d].length,(L.at(L.addDays(d,1))-L.at(d))/L.H,d);
+// horario del coche: entre semana de 16 a 7 y el fin de semana entero (el 2 de enero de 2027 es sábado)
+{const car=o=>L.config(o).aparatos[0],C=L.config(),P1=n=>Object.fromEntries(Array.from({length:12},(_,i)=>L.addDays(n,-i)).map(d=>[d,base.map((p,h)=>h>10&&h<16?p*.2:p)]));
+const go=(last,d,h)=>L.plan(P1(last),C,L.at(d,h)).items[0],when=i=>L.parts(i.start).d+' '+L.hm(i.start);
+let i=go('2027-01-02','2027-01-01','20:31');A(when(i)>='2027-01-02 07:00'&&when(i)<'2027-01-02 16:00','viernes noche: sábado a mediodía, '+when(i));A.equal(i.est,false);
+i=go('2027-01-04','2027-01-03','20:31');A(i.end<=L.at('2027-01-04','07:00'),'domingo noche: antes del lunes a las 7');A.equal(i.est,false);
+i=go('2027-01-05','2027-01-04','20:31');A(i.start>=L.at('2027-01-04','20:31')&&i.end<=L.at('2027-01-05','07:00'));
+i=go('2027-01-04','2027-01-04','08:00');A(i.start>=L.at('2027-01-04','16:00')&&i.end<=L.at('2027-01-05','07:00'),'lunes por la mañana: desde las 16');
+i=go('2027-01-02','2027-01-02','09:00');A.equal(L.parts(i.start).d,'2027-01-02');A.equal(i.est,false);
+A.deepEqual([car({aparatos:[{id:'coche',from:'22:00',to:'08:00'}]}).from,car({aparatos:[{id:'coche',from:'22:00',to:'08:00',finde:false}]}).from,car({aparatos:[{id:'coche',from:'20:00',to:'08:00'}]}).from],['16:00','22:00','20:00']);
+// fin de semana con cambio de hora
+i=L.plan(Object.fromEntries(Array.from({length:8},(_,k)=>L.addDays('2026-10-25',-k)).map(d=>[d,Array.from({length:d==='2026-10-25'?25:24},(_,h)=>.1+h/1000)])),C,L.at('2026-10-24','20:31')).items[0];A(i.start>=L.at('2026-10-24','20:31'));A.equal(i.end-i.start,4.25*L.H);}
 console.log('Cálculo: correcto');
