@@ -87,13 +87,13 @@ function dialSVG(S, P, now) {
   const g = .013, w = 2 * Math.PI / 24; let o = '';
   for (const x of S.L) {
     const a = parts(x.t).h * w;
-    o += `<g class="hr${ui.sel === x.t ? ' sel' : ''}" data-t="${x.t}"><path d="${ring(96, 172, a, a + w)}" fill="transparent"/>` + (x.p == null ? `<path d="${ring(110, 116, a + g, a + w - g)}" fill="#ffffff26"/>` : `<path d="${ring(110, 110 + 58 * x.len, a + g, a + w - g)}" fill="var(--${x.c})"/>`) + '</g>';
+    o += `<g class="hr${ui.sel === x.t ? ' sel' : ''}" data-t="${x.t}"><path d="${ring(96, 172, a, a + w)}" fill="transparent"/>` + (x.p == null ? `<path d="${ring(110, 116, a + g, a + w - g)}" fill="var(--nl)"/>` : `<path d="${ring(110, 110 + 58 * x.len, a + g, a + w - g)}" fill="var(--${x.c})"/>`) + '</g>';
   }
   for (let h = 0; h < 24; h += 3) { const [x, y] = pol(185, h * w).split(' '); o += `<text x="${x}" y="${y}">${h}</text>`; }
   const car = P.items.find(i => i.a.id === 'coche' && !i.nofit);
-  o += `<circle cx="200" cy="200" r="101" fill="none" stroke="#ffffff1a" stroke-width="7"/>`;
-  if (car) { const a = Math.max(car.start, S.s0), b = Math.min(car.end, S.e); if (b > a) { let x0 = ang(a), x1 = x0 + (b - a) / H * w; if (x1 - x0 > 6.27) x1 = x0 + 6.27; const f = x1 - x0 > Math.PI ? 1 : 0; o += `<path d="M${pol(101, x0)}A101 101 0 ${f} 1 ${pol(101, x1)}" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" ${car.est ? 'stroke-dasharray="1 11"' : ''}/>`; } }
-  if (ui.day !== 'man') { const a = ang(now); o += `<path d="M${pol(94, a)}L${pol(174, a)}" stroke="#fff" stroke-width="2"/><circle cx="${pol(174, a).split(' ')[0]}" cy="${pol(174, a).split(' ')[1]}" r="4" fill="#fff"/>`; }
+  o += `<circle cx="200" cy="200" r="101" fill="none" stroke="var(--nl)" stroke-width="7"/>`;
+  if (car) { const a = Math.max(car.start, S.s0), b = Math.min(car.end, S.e); if (b > a) { let x0 = ang(a), x1 = x0 + (b - a) / H * w; if (x1 - x0 > 6.27) x1 = x0 + 6.27; const f = x1 - x0 > Math.PI ? 1 : 0; o += `<path d="M${pol(101, x0)}A101 101 0 ${f} 1 ${pol(101, x1)}" fill="none" stroke="var(--nk)" stroke-width="7" stroke-linecap="round" ${car.est ? 'stroke-dasharray="1 11"' : ''}/>`; } }
+  if (ui.day !== 'man') { const a = ang(now); o += `<path d="M${pol(94, a)}L${pol(174, a)}" stroke="var(--nk)" stroke-width="2"/><circle cx="${pol(174, a).split(' ')[0]}" cy="${pol(174, a).split(' ')[1]}" r="4" fill="var(--nk)"/>`; }
   return `<svg viewBox="0 0 400 400" role="img" aria-label="Reloj de 24 horas con el precio de cada hora. La lista completa está más abajo.">${o}</svg>`;
 }
 function viewReloj(now) {
@@ -125,7 +125,7 @@ function viewReloj(now) {
       ${car ? `<div class="load"><p><b>${num(car.a.kwh)} kWh</b><span class="mu">${num(car.h, 2)} h de carga</span></p><button data-act="load" data-n="-5" aria-label="Cargar 5 kWh menos">${ic('minus')}</button><button data-act="load" data-n="5" aria-label="Cargar 5 kWh más">${ic('plus')}</button></div>` : ''}
       ${unit('unit')}
       <div class="trio"><div><span>Ahora</span><b>${cur == null ? '–' : eur(cur * k, ud())}</b></div>${lo ? `<div><span>Mínimo, ${parts(lo.t).h} h</span><b>${eur(lo.p * k, ud())}</b></div><div><span>Máximo, ${parts(hi.t).h} h</span><b>${eur(hi.p * k, ud())}</b></div>` : ''}</div>${ui.raw ? '<p class="hint">Precio del kWh sin impuestos ni bono social. El coste de cargar el coche es siempre lo que pagas tú.</p>' : ''}${setup}</div>
-    <div class="key"><span><i style="background:var(--low)"></i>Barata</span><span><i style="background:var(--mid)"></i>Media</span><span><i style="background:var(--high)"></i>Cara</span><span><i style="background:#fff;height:5px;width:16px"></i>Carga del coche</span></div>
+    <div class="key"><span><i style="background:var(--low)"></i>Barata</span><span><i style="background:var(--mid)"></i>Media</span><span><i style="background:var(--high)"></i>Cara</span><span><i style="background:var(--nk);height:5px;width:16px"></i>Carga del coche</span></div>
   </div></div>
   <div class="wrap"><div class="two"><section><h2 class="sec">Cuándo poner cada cosa</h2><p>La hora más barata para cada uno. Toca un aparato para ajustarlo.</p><ul>${P.items.map(row).join('')}</ul>${cfg.potencia ? '' : `<div style="padding-top:10px"><button class="btn" data-act="settings">${ic('plug')}Dime tu potencia contratada</button><p class="fine">Con ella evito que el coche y otro aparato coincidan y salte la luz.</p></div>`}</section>
   <section><h2 class="sec">Lo que yo haría</h2><p>Propuestas calculadas con los precios publicados y tus facturas.</p><div>${ideas.map(i => `<div class="idea"><i class="${/up|ban/.test(i.ic) ? 'w' : ''}">${ic(i.ic)}</i><p><b>${esc(i.t)}</b>${esc(i.x)}</p></div>`).join('') || '<p class="mu">Hoy no hay nada que destacar.</p>'}</div></section></div>
@@ -294,6 +294,7 @@ function importCopy() {
 /* ---------- navegación ---------- */
 const NAV = [['reloj', 'Hoy', 'clock'], ['precios', 'Precios', 'grid'], ['facturas', 'Facturas', 'bill']], MODE = { auto: 'automático', light: 'claro', dark: 'oscuro' }, mode = () => document.documentElement.dataset.mode || 'auto';
 function chrome() {
+  const tc = $('meta[name=theme-color]'); if (tc) tc.content = matchMedia('(prefers-color-scheme:dark)').matches && mode() === 'auto' || mode() === 'dark' ? '#0a1a21' : '#0b6a62';
   $('#top').innerHTML = `<div class="wrap"><h1>Luz de casa</h1><button class="ib" data-act="mode" aria-label="Aspecto ${MODE[mode()]}. Cambiar">${ic({ auto: 'auto', light: 'sun', dark: 'moon' }[mode()])}</button><button class="ib" data-act="settings" aria-label="Ajustes">${ic('gear')}</button></div>`;
   $('#dock').innerHTML = NAV.map(([k, l, i]) => `<button data-act="nav" data-v="${k}" ${ui.view === k ? 'aria-current="page"' : ''}>${ic(i)}<span>${l}</span></button>`).join('');
 }
@@ -310,12 +311,13 @@ const ACT = {
   load: d => { const a = cfg.aparatos.find(x => x.id === 'coche'); a.kwh = Math.min(100, Math.max(5, Math.round((a.kwh + +d.n) / 5) * 5)); save(); render(); },
   edit: d => editSheet(d.id), settings: () => settingsSheet(), bill: d => billSheet(+d.n), export: exportCopy, import: importCopy,
   unbill: d => { const old = bills; if (!confirm('¿Borrar esta factura?')) return; bills = old.filter((_, i) => i !== +d.n); cfg = Luz.config(cfg, bills); save(); $('dialog[open] [data-close]').click(); render(); toast('Factura borrada'); },
-  mode: () => { const o = ['auto', 'light', 'dark'], n = o[(o.indexOf(mode()) + 1) % 3]; document.documentElement.dataset.mode = n; try { localStorage.setItem('luz.mode', n); } catch (e) {} chrome(); $('[data-act=mode]').focus(); toast(`Aspecto ${MODE[n]}`); }
+  mode: () => { const o = ['auto', 'light', 'dark'], n = o[(o.indexOf(mode()) + 1) % 3]; document.documentElement.dataset.mode = n; try { localStorage.setItem('luz.mode', n); } catch (e) {} chrome(); $('[data-act=mode]').focus(); toast(n === 'auto' ? 'Aspecto automático, como tu dispositivo' : `Aspecto ${MODE[n]}`); }
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) { ACT[b.dataset.act]?.(b.dataset); return; } const h = e.target.closest('.hr'); if (h) { ui.sel = ui.sel === +h.dataset.t ? null : +h.dataset.t; render(); } });
 document.addEventListener('input', e => { if (e.target.id === 'fija') { ui.fixed = e.target.value; LS.set('luz.fija', ui.fixed); fixedOut(); } });
 function route() { const v = location.hash.slice(1); ui.view = NAV.some(n => n[0] === v) ? v : 'reloj'; chrome(); render(); scrollTo(0, 0); }
 addEventListener('hashchange', route); addEventListener('scroll', hideTip, { passive: true });
+matchMedia('(prefers-color-scheme:dark)').addEventListener?.('change', chrome);
 let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; draw(); } });
 setInterval(() => { if (!$('dialog[open]')) render(); if (!document.hidden && missing(Date.now()).length) update(); }, 60000); document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (!$('dialog[open]')) render(); if (missing(Date.now()).length) update(); });
 addEventListener('online', () => update(true));
