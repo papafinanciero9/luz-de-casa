@@ -179,7 +179,7 @@ const Luz = (() => {
   /* texto del aviso de cada noche */
   function aviso(prices, cfg, now) {
     const P = plan(prices, cfg, now), L = [];
-    for (const i of P.items) if (!i.nofit && !i.est) L.push(`${i.a.n}: ${dayWord(i.start, now)} de ${hm(i.start)} a ${hm(i.end)} (${eur(i.cost)})`);
+    for (const i of P.items) if (!i.nofit && !i.est) L.push(`${i.a.n}: ${dayWord(i.start, now)} de ${hm(i.start)} a ${hm(i.end)}${i.a.id === 'coche' ? ` (${eur(i.cost)})` : ''}`);
     const id = ideas(prices, cfg, now, P)[0];
     return L.join('\n') + (id ? `\n${id.t}. ${id.x}` : '');
   }
