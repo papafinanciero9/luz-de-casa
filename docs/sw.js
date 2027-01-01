@@ -1,6 +1,6 @@
 /* Guarda la app en el dispositivo para abrirla sin conexión.
    Al cambiar cualquier archivo, sube el número de VERSION. */
-const PREFIX = 'luz-de-casa-', VERSION = PREFIX + '13';
+const PREFIX = 'luz-de-casa-', VERSION = PREFIX + '14';
 const FILES = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'icono.svg', 'icono-192.png', 'icono-512.png', 'apple-touch-icon.png', 'fuentes/inter-latin.woff2', 'fuentes/inter-latin-ext.woff2',
 'js/core.js', 'js/app.js', 'precios/historico.json'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

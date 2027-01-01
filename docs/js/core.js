@@ -27,8 +27,9 @@ const Luz = (() => {
   const BASE = {
     v: 1, iva: 21, iee: 5.1127, bono: 0, bonoHasta: '', limite: 4761, potencia: null, listo: false,
     /* neta: kWh útiles de la batería; hasta: % al que se carga. pct: % de batería al enchufar */
-    coches: [{ id: 'ebro-s800', n: 'Ebro S800 PHEV', neta: 18.3, kw: 3.7, hasta: 100, kwh100: 18, l100: 8 }], coche: 'ebro-s800', pct: 20, pctAt: 0, cargas: [],
-    /* gaso: €/l; dia: % de batería que se gasta al día; cons: consumos puestos por el usuario; meta: { pct, at } lo necesito a tal hora */
+    coches: [{ id: 'ebro-s800', n: 'Ebro S800 PHEV', neta: 18.3, kw: 3.7, hasta: 100, kwh100: 18, l100: 8 }], coche: 'ebro-s800', pct: 20, pctAt: 0, cargas: [], lect: [],
+    /* gaso: €/l; dia: % de batería que se gasta al día; cons: consumos puestos por el usuario; meta: { pct, at } lo necesito a tal hora, y con km, para un viaje.
+       lect: lo que marca el coche, p % y k km, en un día f y una hora h */
     gaso: 1.44, gasf: null, dia: null, cons: false, meta: null,
     aparatos: [
       { id: 'coche', n: 'Coche', ic: 'car', kwh: 15, kw: 3.7, from: '16:00', to: '07:00', finde: true, on: true }
@@ -58,10 +59,25 @@ const Luz = (() => {
     c.gaso = num(o.gaso, 1.44, .3, 5); c.dia = num(o.dia, null, 1, 100);
     /* gasf: de dónde sale el precio de la gasolina. p: provincia; m: municipio y e: gasolinera, o vacíos para la media; n: nombre; f: día leído */
     if (o.gasf && /^\d\d$/.test(o.gasf.p)) c.gasf = { p: o.gasf.p, m: String(o.gasf.m || '').slice(0, 80), e: String(o.gasf.e || '').slice(0, 12), n: String(o.gasf.n || '').slice(0, 90), f: /^\d{4}-\d\d-\d\d$/.test(o.gasf.f) ? o.gasf.f : '' }; c.cons = !!o.cons;
-    if (o.meta && o.meta.at > now && o.meta.pct >= 1 && o.meta.pct <= 100) c.meta = { pct: Math.round(o.meta.pct), at: +o.meta.at };
     c.coche = c.coches.some(x => x.id === o.coche) ? o.coche : c.coches[0].id; c.pct = Math.round(num(o.pct, 20, 0, 99)); c.pctAt = num(o.pctAt, 0, 0, 9e15);
     c.cargas = (Array.isArray(o.cargas) ? o.cargas : []).filter(x => x && /^\d{4}-\d\d-\d\d$/.test(x.f) && /^([01]\d|2[0-3]):[0-5]\d$/.test(x.h) && x.de >= 0 && x.a <= 100 && x.a > x.de && x.kwh > 0 && x.kwh < 300).map(x => ({ f: x.f, h: x.h, c: String(x.c), de: +x.de, a: +x.a, kwh: +x.kwh, eur: x.eur != null && Number.isFinite(+x.eur) ? +x.eur : null, ...(x.g >= .3 && x.g <= 5 ? { g: +x.g } : {}) })).sort((x, y) => x.f + x.h < y.f + y.h ? -1 : 1).slice(-400);
+    c.lect = (Array.isArray(o.lect) ? o.lect : []).filter(x => x && /^\d{4}-\d\d-\d\d$/.test(x.f) && /^([01]\d|2[0-3]):[0-5]\d$/.test(x.h) && x.p >= 10 && x.p <= 100 && x.k >= 1 && x.k <= 2000).map(x => ({ f: x.f, h: x.h, c: String(x.c), p: Math.round(x.p), k: Math.round(x.k) })).sort((x, y) => x.f + x.h < y.f + y.h ? -1 : 1).slice(-600);
+    /* en un viaje, el % necesario se vuelve a calcular cada vez, porque la autonomía se va aprendiendo */
+    const M = o.meta; if (M && M.at > now) { if (M.km >= 1 && M.km <= 3000) c.meta = { km: Math.round(M.km), pct: viaje(c, M.km).pct, at: +M.at }; else if (M.pct >= 1 && M.pct <= 100) c.meta = { pct: Math.round(M.pct), at: +M.at }; }
     return descuento(llenar(c), bills, now);
+  }
+  /* kWh cada 100 km. Con lecturas del coche se aprende: pesan más las cercanas al día f (por defecto, la última) y las de batería alta, que redondean menos.
+     Sin lecturas, lo que diga la ficha */
+  function consumo(c, car, f) {
+    const L = c.lect.filter(x => x.c === car.id); if (!L.length) return car.kwh100;
+    const D = L.map(x => Math.abs(Date.parse(x.f) - Date.parse(f || L.at(-1).f)) / 864e5), m = Math.min(...D); let p = 0, k = 0;
+    L.forEach((x, i) => { const w = Math.exp((m - D[i]) / 30); p += w * x.p; k += w * x.k; });
+    return car.neta * p / k;
+  }
+  /* ¿llega para esos km? need: % que gasta el viaje; pct: con el que salir, con un 10 % de margen; sobra: km de más con lo que hay */
+  function viaje(c, d) {
+    const car = elegido(c), lleno = car.neta / consumo(c, car) * 100, need = d / lleno * 100, hay = lleno * c.pct / 100;
+    return { lleno, hay, need, pct: Math.min(100, Math.ceil(need + RES - 1e-6)), sobra: hay - d, fuera: Math.max(0, d - lleno) };
   }
   /* kWh que saldrán del enchufe para ir de un % a otro. Parte de un 12 % de pérdidas y aprende de las cargas apuntadas:
      las que empezaron con una batería parecida mandan, y el resto corrige el punto de partida */
@@ -162,14 +178,14 @@ const Luz = (() => {
 
   /* ---- luz o gasolina ---- */
   const factor = c => { const a = c.aparatos[0], car = elegido(c); return a.sobra ? PERD : a.kwh / (car.neta * (c.hasta - c.pct) / 100); };
-  const km = (car, de, a) => car.neta * (a - de) / car.kwh100;
-  const gasolina = (c, car, de, a) => km(car, de, a) / 100 * car.l100 * c.gaso;
+  const km = (c, car, de, a, f) => car.neta * (a - de) / consumo(c, car, f);
+  const gasolina = (c, car, de, a, f) => km(c, car, de, a, f) / 100 * car.l100 * c.gaso;
   /* respuesta del Ministerio: solo estaciones abiertas al público y con precio */
   const surtidores = j => (Array.isArray(j?.ListaEESSPrecio) ? j.ListaEESSPrecio : []).map(x => ({ e: String(x.IDEESS ?? ''), r: String(x['Rótulo'] || '').trim(), d: String(x['Dirección'] || '').trim(), m: String(x.Municipio || '').trim(), v: parseFloat(String(x.PrecioProducto ?? x['Precio Gasolina 95 E5'] ?? '').replace(',', '.')), t: x['Tipo Venta'] })).filter(x => x.e && x.m && x.v >= .3 && x.v <= 5 && x.t !== 'R');
   /* precio de la gasolinera elegida o media de la zona; null si no está */
   const surtidor = (L, g) => { const a = L.filter(x => g.e ? x.e === g.e : !g.m || x.m === g.m); return a.length ? +mean(a.map(x => x.v)).toFixed(3) : null; };
   /* €/kWh del enchufe a partir del cual sale mejor la gasolina */
-  const tope = c => { const car = elegido(c); return car.l100 > 0 ? car.l100 * c.gaso / (car.kwh100 * factor(c)) : Infinity; };
+  const tope = c => { const car = elegido(c); return car.l100 > 0 ? car.l100 * c.gaso / (consumo(c, car) * factor(c)) : Infinity; };
 
   /* ---- cargo hoy o espero ---- */
   const DIA = 24 * H, RES = 10; /* margen de batería que no se cuenta */
@@ -195,9 +211,9 @@ const Luz = (() => {
   function mes(c, ix, m) {
     const L = c.cargas.filter(x => x.f.startsWith(m)), o = { n: L.length, kwh: 0, eur: 0, pag: 0, km: 0, gas: null, llegar: null }, w = c.aparatos[0], h0 = w.from === w.to ? '20:00' : w.from;
     for (const x of L) {
-      const car = c.coches.find(y => y.id === x.c); o.kwh += x.kwh; if (car) o.km += km(car, x.de, x.a);
+      const car = c.coches.find(y => y.id === x.c); o.kwh += x.kwh; if (car) o.km += km(c, car, x.de, x.a, x.f);
       if (x.eur == null) continue; o.eur += x.eur; o.pag += x.kwh; if (!car) continue;
-      if (car.l100 > 0) o.gas = (o.gas ?? 0) + gasolina(x.g ? { ...c, gaso: x.g } : c, car, x.de, x.a) - x.eur;
+      if (car.l100 > 0) o.gas = (o.gas ?? 0) + gasolina(x.g ? { ...c, gaso: x.g } : c, car, x.de, x.a, x.f) - x.eur;
       /* la misma carga, enchufando al llegar a casa */
       const g = s => cost(ix.get, s, Math.max(.25, x.kwh / car.kw), x.kwh), a = g(at(x.f, x.h)), b = g(at(x.h >= h0 ? x.f : addDays(x.f, -1), h0));
       if (a > .01 && b != null) o.llegar = (o.llegar ?? 0) + x.eur * (b / a - 1);
@@ -216,6 +232,16 @@ const Luz = (() => {
     if (n < 10 || d < 60) return { n, faltan: Math.max(0, 10 - n), dias: Math.max(0, Math.ceil(60 - d)) };
     const y = L.map(x => ({ f: x.f, v: x.kwh / (car.neta * (x.a - x.de) / 100) / estima(c, car, x.de, x.a).f * 100 })), k = Math.min(8, n >> 1), p = (mediana(y.slice(-k).map(x => x.v)) / mediana(y.slice(0, k).map(x => x.v)) - 1) * 100;
     return { n, L: y, p, tipo: p < -7 ? 'baja' : p > 7 ? 'sube' : 'bien' };
+  }
+
+  /* autonomía con la batería llena: cada lectura, la mediana de cada mes y, si hay datos, la comparación con hace un año y entre meses */
+  function rango(c) {
+    const car = elegido(c), L = c.lect.filter(x => x.c === car.id).map(x => ({ ...x, v: x.k / x.p * 100 })), n = L.length, kwh100 = consumo(c, car), r = { n, L, kwh100, lleno: car.neta / kwh100 * 100, M: [] }; if (!n) return r;
+    r.M = [...new Set(L.map(x => x.f.slice(0, 7)))].map(m => { const y = L.filter(x => x.f.startsWith(m)).map(x => x.v); return { m, n: y.length, v: mediana(y) }; });
+    const cerca = d => L.filter(x => Math.abs(Date.parse(x.f) - Date.parse(d)) <= 45 * 864e5).map(x => x.v), u = L[n - 1].f, a = cerca(u), b = cerca(addDays(u, -365));
+    if (a.length >= 4 && b.length >= 4) r.anyo = (mediana(a) / mediana(b) - 1) * 100;
+    const S = r.M.filter(x => x.n >= 3).slice(-12).sort((x, y) => x.v - y.v); if (S.length > 1 && S[0].v < S.at(-1).v * .95) Object.assign(r, { peor: S[0], mejor: S.at(-1) });
+    return r;
   }
 
   /* propuestas: solo salen si los números las sostienen */
@@ -267,6 +293,6 @@ const Luz = (() => {
     const id = ideas(prices, cfg, now, P)[0];
     return L.join('\n') + (id ? `\n${id.t}. ${id.x}` : '');
   }
-  return { H, Q, BASE, PERD, plazo, factor, km, gasolina, surtidores, surtidor, tope, uso, espera, mes, cuota, salud, estima, elegido, parts, addDays, at, hm, eur, config, anual, BONO_FIN, tax, taxes, dur, index, cost, best, plan, block, ideas, festivo, aviso, pvpc, esios, mean, dayWord };
+  return { H, Q, BASE, PERD, plazo, factor, consumo, viaje, rango, km, gasolina, surtidores, surtidor, tope, uso, espera, mes, cuota, salud, estima, elegido, parts, addDays, at, hm, eur, config, anual, BONO_FIN, tax, taxes, dur, index, cost, best, plan, block, ideas, festivo, aviso, pvpc, esios, mean, dayWord };
 })();
 if (typeof module !== 'undefined') module.exports = Luz;

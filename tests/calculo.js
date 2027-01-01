@@ -56,7 +56,7 @@ A.equal(L.aviso(pr,L.config(),now).split('\n').filter(x=>/^\S+: /.test(x)).lengt
 for(const f of[.7,1.4]){const q={...pr,'2027-01-01':base.map(x=>x*f)},Q=L.plan(q,L.config(),now),d=L.parts(Q.items[0].start).d;for(const x of L.ideas(q,L.config(),now,Q))if(/sube|baja un/.test(x.t))A.equal(d,/sube/.test(x.t)?'2026-12-31':'2027-01-01');}}
 // luz o gasolina
 {const near=(x,y,e,m)=>A(Math.abs(x-y)<=e,(m||'')+' '+x),ch=(f,de,kwh,o={})=>({f,h:'03:00',c:'ebro-s800',de,a:100,kwh,eur:.5,...o});
-const c=L.config({pct:20}),car=L.elegido(c);near(L.km(car,20,100),18.3*.8/18*100,1e-9);near(L.gasolina(c,car,20,100),L.km(car,20,100)*.08*1.44,1e-9);near(L.tope(c),8*1.44/(18*L.factor(c)),1e-9);near(L.factor(c),1.12,.001);
+const c=L.config({pct:20}),car=L.elegido(c);near(L.km(c,car,20,100),18.3*.8/18*100,1e-9);near(L.gasolina(c,car,20,100),L.km(c,car,20,100)*.08*1.44,1e-9);near(L.tope(c),8*1.44/(18*L.factor(c)),1e-9);near(L.factor(c),1.12,.001);
 A.equal(L.tope(L.config({coches:[{id:'z',n:'Z',neta:60,kw:7}]})),Infinity,'un eléctrico puro no compara');
 const caro=Object.fromEntries(Object.entries(pr).map(([d,p])=>[d,p.map(x=>x*12)]));A(L.ideas(caro,c,now).some(x=>/mejor la gasolina/.test(x.t)));A(!L.ideas(pr,c,now).some(x=>/mejor la gasolina/.test(x.t)));
 // hora límite: dentro del plazo, el más barato por fuerza bruta; si no llega, hasta dónde; y caduca
@@ -70,9 +70,19 @@ const u=L.uso(L.config({dia:50,cargas:[ch('2026-12-01',60,8),ch('2026-12-03',60,
 const wk=Object.fromEntries(Array.from({length:15},(_,k)=>L.addDays('2027-01-15',-k)).map(d=>[d,base.map(p=>[0,6].includes(new Date(d+'T12:00Z').getUTCDay())?p*.3:p)])),vi=L.at('2027-01-14','20:31'),ev=o=>{const c=L.config(o,[],vi);return L.espera(L.plan(wk,c,vi),c,vi)};
 const w=ev({pct:60,dia:15});A(w.esperar,'espera al sábado');A(L.parts(w.i.start).d>='2027-01-16');A(w.queda>=10&&w.ahorro>.15&&w.i.est);A.equal(ev({pct:20,dia:15}).esperar,false);A.equal(ev({pct:20,dia:15}).dias,0);A.equal(ev({pct:60}).falta,true);A.equal(ev({pct:60,dia:15,meta:{pct:80,at:vi+9e6*4}}),null);
 // resumen del mes, parte de la factura y salud
-const R=L.config({cargas:[ch('2026-12-31',20,16),ch('2026-12-30',80,5,{eur:null}),ch('2027-01-01',50,10)]}),x=L.index({...pr,'2026-12-29':base}),m=L.mes(R,x,'2026-12');A.equal(m.n,2);near(m.kwh,21,1e-9);near(m.eur,.5,1e-9);near(m.pag,16,1e-9);near(m.km,L.km(car,20,100)+L.km(car,80,100),1e-9);near(m.gas,L.gasolina(R,car,20,100)-.5,1e-9);
+const R=L.config({cargas:[ch('2026-12-31',20,16),ch('2026-12-30',80,5,{eur:null}),ch('2027-01-01',50,10)]}),x=L.index({...pr,'2026-12-29':base}),m=L.mes(R,x,'2026-12');A.equal(m.n,2);near(m.kwh,21,1e-9);near(m.eur,.5,1e-9);near(m.pag,16,1e-9);near(m.km,L.km(c,car,20,100)+L.km(c,car,80,100),1e-9);near(m.gas,L.gasolina(R,car,20,100)-.5,1e-9);
 const g=(d,h)=>L.cost(x.get,L.at(d,h),16/3.7,16);near(m.llegar,.5*(g('2026-12-30','16:00')/g('2026-12-31','03:00')-1),1e-9);
 A.equal(L.cuota(R,[{inicio:'2026-11-20',fin:'2026-12-20',consumo:400}]),null);near(L.cuota(R,[{inicio:'2026-12-28',fin:'2027-01-20',consumo:100}]).p,31,1e-9);
 const hs=(k,n=20)=>L.salud(L.config({cargas:Array.from({length:n},(_,i)=>{const de=i%2?80:30;return ch(L.addDays('2026-03-01',i*9),de,18.3*(100-de)/100*(de===80?1.37:1.12)*(1+k*i/n))})}));
 A.equal(hs(0).tipo,'bien');near(hs(0).p,0,1);A.equal(hs(-.2).tipo,'baja');A.equal(hs(.2).tipo,'sube');A.equal(hs(0,4).faltan,6);}
+/* autonomía aprendida y viajes */
+{const near=(a,b,e)=>A(Math.abs(a-b)<=e,a+' y '+b),le=(f,p,k,o={})=>({f,h:'18:41',c:'ebro-s800',p,k,...o}),K=(l,o={})=>L.config({lect:l,...o}),e=c=>L.consumo(c,L.elegido(c));
+near(e(K([])),18,1e-9);const c=K([le('2027-01-01',68,64)],{pct:68});near(e(c),18.3*68/64,1e-9);near(L.viaje(c,40).lleno,94.118,.01);near(L.km(c,L.elegido(c),0,68),64,1e-9);
+const v=L.viaje(c,40);near(v.hay,64,1e-9);near(v.sobra,24,1e-9);A.equal(v.pct,53);near(L.viaje(c,120).fuera,25.88,.01);A.equal(L.viaje(c,120).pct,100);
+/* lo reciente manda; un mes pasado usa sus lecturas; otro coche y lecturas imposibles no cuentan */
+const y=K([le('2026-07-01',100,120),le('2026-07-03',50,60),le('2027-01-01',100,90)]);near(L.viaje(y,1).lleno,90,.5);near(L.km(y,L.elegido(y),0,100,'2026-07-02'),120,.5);
+A.equal(K([le('2027-01-01',5,4),le('2027-01-01',101,90),le('x',50,40),le('2027-01-01',50,0),null]).lect.length,0);near(e(K([le('2027-01-01',50,90,{c:'otro'})])),18,1e-9);
+/* el viaje guardado recalcula el % si cambia la autonomía, y con batería de sobra no hay carga */
+const M={km:40,at:L.at('2027-01-02','07:00')},n=L.at('2027-01-01','20:31');A.equal(L.config({meta:M,pct:20},[],n).hasta,Math.ceil(40*18/18.3+10));A.equal(L.config({meta:M,pct:20,lect:c.lect},[],n).hasta,53);A(L.config({meta:M,pct:68,lect:c.lect},[],n).aparatos[0].sobra);A.equal(L.config(JSON.parse(JSON.stringify(L.config({meta:M},[],n))),[],n).meta.km,40);
+const S=(a,k)=>Array.from({length:5},(_,i)=>le(L.addDays(a,i*3),80,k*.8)),r=L.rango(K([...S('2026-01-02',100),...S('2026-07-02',115),...S('2027-01-02',88)]));near(r.anyo,-12,1);A.equal(r.peor.m,'2027-01');A.equal(r.mejor.m,'2026-07');A.equal(r.M.length,3);A.equal(L.rango(K([])).n,0);}
 console.log('Cálculo: correcto');

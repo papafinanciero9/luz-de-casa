@@ -56,6 +56,24 @@ const bills = [{ inicio: L.addDays(today, -45), fin: L.addDays(today, -14), prov
     const M = today.slice(0, 7), o = L.mes(L.config({ cargas }), ix, M); A((await p.textContent('.title')).startsWith(o.eur.toFixed(2).replace('.', ',')), 'total del mes'); await shot(p, n + '-cargas');
     const m = await p.textContent('.mnav b'); await p.click('[aria-label="Mes anterior"]'); A.notEqual(await p.textContent('.mnav b'), m); await p.click('[aria-label="Mes siguiente"]'); A.equal(await p.textContent('.mnav b'), m);
   };
-  await Promise.all([nuevo(), gasolina(), copia(), lleno(390, 0, 'c'), lleno(1200, 1, 'd')]);
+  /* lo que marca el coche: aprende, corrige, rechaza lo imposible y responde si llega */
+  const autonomia = async () => {
+    const p = await open(390, 1), G = () => p.evaluate(() => JSON.parse(localStorage.getItem('luz.casa')).cfg), has = (s, re) => p.waitForFunction(([i, r]) => new RegExp(r).test(document.querySelector(i)?.textContent || ''), [s, re]);
+    await p.goto(url + '#cargas'); await has('#auto', 'unos 102 km'); await p.click('#auto .btn'); await p.waitForSelector('#mk');
+    await p.click('#pv'); await p.keyboard.type('68'); await p.click('#mk'); await p.waitForTimeout(400); A.equal(await p.evaluate(() => document.activeElement.id), 'mk', 'pasar de un campo a otro no pierde el foco');
+    await p.keyboard.type('640'); await p.keyboard.press('Enter'); await has('#toast', 'no cuadran'); A.equal((await G()).lect.length, 0);
+    await p.fill('#mk', '64'); await p.keyboard.press('Enter'); await has('#toast', 'unos 94 km'); await p.waitForTimeout(350); A.equal(await p.inputValue('#mk'), '64'); let o = await G(); A.equal(o.lect.length, 1); A.equal(o.lect[0].p, 68); A.match(await p.textContent('#pg'), /unos 30 km/); await shot(p, 'c-km');
+    await p.fill('#mk', '66'); await p.keyboard.press('Enter'); await p.waitForTimeout(350); o = await G(); A.equal(o.lect.length, 1, 'corregir no duplica'); A.equal(o.lect[0].k, 66); await p.fill('#mk', '64'); await p.keyboard.press('Enter'); await p.waitForTimeout(350);
+    await p.locator('#pct').fill('50'); await p.waitForFunction(() => document.querySelector('#mk').value === '' && document.querySelector('#mk').placeholder === '47'); await p.locator('#pct').fill('68'); await p.waitForFunction(() => document.querySelector('#mk').value === '64');
+    await p.click('[data-act=viaje]'); await ok(p); A.match(await err(p), /Escribe los kilómetros/); await p.fill('#v-km', '40'); A.match(await p.textContent('#v-s'), /Te llega y te sobran unos 24 km/); await p.fill('#v-km', '60'); A.match(await p.textContent('#v-s'), /muy justo.*74\s%/); await p.fill('#v-km', '120'); A.match(await p.textContent('#v-s'), /Los otros 26, con gasolina: unos 2,98 €/); await p.fill('#v-km', '80'); A.match(await p.textContent('#v-s'), /Te faltan unos 16 km.*95\s%/); await p.waitForTimeout(450); await shot(p, 'c-viaje', false); await ok(p);
+    await p.waitForSelector('h2:has-text("Cargar del 68 al 95")'); A.match(await p.textContent('.batt'), /80 km para las 07:00/); await p.click('.bf [data-act=viaje]:has-text("Cambiar")'); await p.fill('#v-km', '40'); await ok(p); await p.waitForSelector('h2:has-text("Te llega para hacer 40 km")'); await p.waitForTimeout(450); await shot(p, 'c-viaje-ok'); await p.click('[data-act=unmeta]'); await p.waitForSelector('h2:has-text("al 100")');
+    await p.click('.batt [data-act=edit]'); A.match(await p.textContent('dialog'), /Ahora uso 19,4/); await p.click('dialog [data-close]'); await p.goto(url + '#cargas'); await has('#auto', 'unos 94 km.*19,4 kWh'); await shot(p, 'c-auto-1'); await p.click('#lect summary'); await p.click('[data-act=unlect]'); await has('#auto', 'unos 102 km'); A.equal((await G()).lect.length, 0);
+  };
+  /* un año largo de lecturas */
+  const anual = async (w, dark, n) => {
+    const lect = []; for (let k = 400; k >= 1; k -= 6) { const f = L.addDays(today, -k), m = (+f.slice(5, 7) + f.slice(8) / 31 - 1.5) / 12, v = 105 - 11 * Math.cos(m * 2 * Math.PI) + 3 * Math.sin(k * 7), p = 45 + k * 13 % 50; lect.push({ f, h: '18:30', c: 'ebro-s800', p, k: Math.round(v * p / 100) }); }
+    const p = await open(w, dark, { v: 1, bills, cfg: { cargas, lect } }); await p.goto(url + '#cargas'); await p.waitForSelector('#auto svg.g path[stroke-linecap]'); A.match(await p.textContent('#auto'), /Igual que hace un año|más que hace|menos que hace/); A.equal(await p.locator('#auto circle').count(), lect.length); await p.click('#lect summary'); A.equal(await p.locator('#lect li').count(), 30); await p.click('#lect summary'); await shot(p, n); await p.locator('#auto').screenshot(out ? { path: path.join(out, n + '-zoom.png') } : {});
+  };
+  await Promise.all([autonomia(), anual(390, 0, 'c-auto'), anual(1200, 1, 'd-auto'), nuevo(), gasolina(), copia(), lleno(390, 0, 'c'), lleno(1200, 1, 'd')]);
   A.deepEqual(errs, []); await b.close(); srv.close(); console.log('Cargas: correcto');
 })().catch(e => { console.error(e); process.exit(1); });

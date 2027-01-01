@@ -17,6 +17,8 @@ Cuándo cargar el coche eléctrico según el precio regulado de la luz (PVPC), c
 
 La carga del coche se calcula con el porcentaje de batería al enchufar y la batería neta del coche elegido. Parte de un 12 % de pérdidas y se ajusta con las cargas que se apuntan: las que empezaron con una batería parecida pesan más.
 
+La autonomía se aprende de lo que marca el coche: cada lectura une un porcentaje y unos kilómetros eléctricos. Pesan más las recientes y las de batería alta, y los meses pasados usan sus propias lecturas. Sin lecturas se usa el consumo de la ficha. Con esa autonomía, «¿Me llega?» dice si la batería alcanza para un viaje y hasta qué porcentaje cargar, con un 10 % de margen.
+
 El ahorro frente a la gasolina usa los consumos del coche y el precio del litro que se pongan en su ficha. Ese precio puede ponerse al día solo: la app pide la gasolina 95 una vez al día al Ministerio (`energia.serviciosmin.gob.es`), que no responde a servidores de fuera de España, así que solo puede pedirla el móvil. La app recuerda guardar una copia si pasa un mes y hay cargas o facturas nuevas. El gasto diario de batería sale de tres o más intervalos entre cargas; antes, del que diga el usuario. La salud de la batería compara las primeras cargas con las últimas, cada una frente a lo normal para su porcentaje de inicio.
 
 Las horas son peninsulares y tienen en cuenta los días de 23 y 25 horas. Los festivos nacionales cuentan como fin de semana para el horario del coche; los autonómicos y locales, no. La tipografía es [Inter](https://rsms.me/inter/) (licencia OFL).
