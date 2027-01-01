@@ -85,4 +85,14 @@ A.equal(K([le('2027-01-01',5,4),le('2027-01-01',101,90),le('x',50,40),le('2027-0
 /* el viaje guardado recalcula el % si cambia la autonomía, y con batería de sobra no hay carga */
 const M={km:40,at:L.at('2027-01-02','07:00')},n=L.at('2027-01-01','20:31');A.equal(L.config({meta:M,pct:20},[],n).hasta,Math.ceil(40*18/18.3+10));A.equal(L.config({meta:M,pct:20,lect:c.lect},[],n).hasta,53);A(L.config({meta:M,pct:68,lect:c.lect},[],n).aparatos[0].sobra);A.equal(L.config(JSON.parse(JSON.stringify(L.config({meta:M},[],n))),[],n).meta.km,40);
 const S=(a,k)=>Array.from({length:5},(_,i)=>le(L.addDays(a,i*3),80,k*.8)),r=L.rango(K([...S('2026-01-02',100),...S('2026-07-02',115),...S('2027-01-02',88)]));near(r.anyo,-12,1);A.equal(r.peor.m,'2027-01');A.equal(r.mejor.m,'2026-07');A.equal(r.M.length,3);A.equal(L.rango(K([])).n,0);}
+/* ¿te va bien? cada no descarta ese rato y propone el siguiente más barato; el sí lo deja fijo */
+{const near=(a,b,e)=>A(Math.abs(a-b)<=e,a+' y '+b),H=L.H,d=['2027-01-01','2027-01-02','2027-01-03','2027-01-04','2027-01-05'],now=L.at(d[0],'20:31'),pr={};d.slice(0,2).forEach(x=>pr[x]=Array.from({length:24},(_,h)=>.1+.05*Math.abs(h-13)/13));
+const P=(o,t=now)=>L.plan(pr,L.config(o,[],t),t).items[0];let no=[],ant=0;const vistos=[];
+for(let k=0;k<12;k++){const i=P({pct:60,no});A(!i.nofit);A(no.every(([a,b])=>i.end<=a||i.start>=b),'no repite');if(!i.est){A(i.cost>=ant-1e-9,'cada vez más cara');ant=i.cost;}vistos.push(i.start);no=[...no,[i.start,i.end]];}
+A.equal(new Set(vistos).size,12);A.equal(L.hm(vistos[0]).slice(0,2),'12');A(vistos.some(t=>t>=L.at(d[2])),'pasa al día siguiente');
+const c=P({pct:60,cita:{s:L.at(d[1],'09:00'),e:L.at(d[1],'11:15')}});A(c.cita&&!c.est);A.equal(L.hm(c.start),'09:00');near(c.cost,L.cost(L.index(pr).get,c.start,c.h,c.a.kwh)*L.tax(L.config({})),1e-9);
+A.equal(P({pct:60,cita:{s:now-3*H,e:now-H}}).cita,undefined,'caduca');A(P({pct:60,cita:{s:now-H,e:now+H}}).cita,'en marcha');A.equal(L.config({cita:{s:now-60*H,e:now-50*H}},[],now).cita,null);A.equal(L.config({no:[[now-2*H,now-H],[3],null,['a',1]]},[],now).no.length,0);
+const M={pct:80,at:L.at(d[1],'07:00')};A.equal(P({pct:60,meta:M,no:[[now-H,M.at]]}).bloq,true);const m=P({pct:60,meta:M,no:[[L.at(d[1],'04:00'),M.at]]});A(m.end<=L.at(d[1],'04:00'));
+const any={aparatos:[{id:'coche',kw:3.7,from:'00:00',to:'00:00'}],pct:60},q=P(any);A(P({...any,no:[[q.start,q.end]]}).start!==q.start);A.equal(P({...any,no:[[now-H,now+72*H]]}).bloq,true);
+A.equal(L.espera({items:[c]},L.config({pct:60,dia:10}),now),null);A(!L.ideas(pr,L.config({pct:60,cita:{s:c.start,e:c.end}},[],now),now).some(x=>/fuera de tu horario|Partir|espera/.test(x.t+x.x)));}
 console.log('Cálculo: correcto');
