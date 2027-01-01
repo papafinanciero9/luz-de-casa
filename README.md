@@ -14,4 +14,6 @@ Cuándo cargar el coche eléctrico y poner la lavadora, el lavavajillas y la sec
 | `tests/calculo.js` | Pruebas del cálculo: `node tests/calculo.js` |
 | `tests/navegador.js` | Recorre la app en Chromium: `node tests/navegador.js` (necesita Playwright) |
 
+La carga del coche se calcula con el porcentaje de batería al enchufar y la batería neta del coche elegido. Parte de un 12 % de pérdidas y se ajusta con las cargas que se apuntan: las que empezaron con una batería parecida pesan más.
+
 Las horas son peninsulares y tienen en cuenta los días de 23 y 25 horas. Los festivos nacionales cuentan como fin de semana para el horario del coche; los autonómicos y locales, no. La tipografía es [Inter](https://rsms.me/inter/) (licencia OFL).

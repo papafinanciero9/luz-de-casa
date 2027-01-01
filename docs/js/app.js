@@ -96,6 +96,23 @@ function dialSVG(S, P, now) {
   if (ui.day !== 'man') { const a = ang(now); o += `<path d="M${pol(94, a)}L${pol(174, a)}" stroke="var(--nk)" stroke-width="2"/><circle cx="${pol(174, a).split(' ')[0]}" cy="${pol(174, a).split(' ')[1]}" r="4" fill="var(--nk)"/>`; }
   return `<svg viewBox="0 0 400 400" role="img" aria-label="Reloj de 24 horas con el precio de cada hora. La lista completa está más abajo.">${o}</svg>`;
 }
+const gasto = () => { const a = cfg.aparatos.find(x => x.id === 'coche'); return `Entran unos <b>${num(a.kwh)} kWh</b> en ${num(Luz.dur(a), 2)} h`; };
+function battery() {
+  const c = Luz.elegido(cfg), n = cfg.cargas.filter(x => x.c === c.id).length;
+  return `<div class="batt"><div class="bh"><label for="pct">Batería al enchufar</label><button data-act="edit" data-id="coche">${esc(c.n)}</button></div>
+    <div class="bl"><button data-act="pct" data-n="-1" aria-label="Un 1 % menos">${ic('minus')}</button><input type="range" id="pct" min="0" max="100" step="1" value="${cfg.pct}" style="--p:${cfg.pct};--t:${c.hasta}" aria-valuetext="${cfg.pct} %"><button data-act="pct" data-n="1" aria-label="Un 1 % más">${ic('plus')}</button></div>
+    <div class="bv"><b id="pv">${cfg.pct} %</b><span id="pk">${gasto()}</span></div>
+    <div class="bf"><small>${n ? `Aprendido de ${n === 1 ? 'la carga que has apuntado' : `tus ${n} cargas apuntadas`}` : 'Cuento un 12 % de pérdidas. Apunta tus cargas y lo afino'}</small><button data-act="carga" data-n="-1">Apuntar carga</button></div></div>`;
+}
+function setPct(v) { cfg.pct = Math.max(0, Math.min(Luz.elegido(cfg).hasta - 1, Math.round(v))); cfg.pctAt = Date.now(); cfg = Luz.config(cfg, bills); }
+/* lo que se pagó de verdad: los kWh del cargador a los precios de las horas en que cargó */
+function pagado(f, h, kwh, kw) { const c = Luz.cost(Luz.index(prices).get, at(f, h), Math.max(.25, kwh / kw), kwh); return c == null ? null : +(c * Luz.tax(cfg)).toFixed(3); }
+function viewCargas() {
+  const C = cfg.cargas, car = Luz.elegido(cfg); if (!C.length || !cfg.aparatos.some(a => a.id === 'coche' && a.on)) return '';
+  const m = C.at(-1).f.slice(0, 7), M = C.filter(x => x.f.startsWith(m)), P = M.filter(x => x.eur != null), many = new Set(C.map(x => x.c)).size > 1, mine = C.filter(x => x.c === car.id), q = mine.length ? sum(mine, x => x.kwh) / sum(mine, x => car.neta * (x.a - x.de) / 100) : 0;
+  const li = ([x, n]) => `<li><button class="row" data-act="carga" data-n="${n}"><i>${ic('car')}</i><span class="t"><b>Del ${x.de} al ${x.a} %</b><small>${dia(x.f)}, ${x.h}${many ? ', ' + esc(cfg.coches.find(c => c.id === x.c)?.n || 'otro coche') : ''}</small></span><span class="a"><b>${num(x.kwh)} kWh</b><small>${x.eur == null ? 'sin precio' : eur(x.eur)}</small></span></button></li>`, L = C.map((x, n) => [x, n]).reverse();
+  return `<section><h2 class="sec">Tus cargas</h2><p>En ${new Date(m + '-15').toLocaleDateString('es-ES', { month: 'long' })}: ${M.length === 1 ? '1 carga' : M.length + ' cargas'}, ${num(sum(M, x => x.kwh))} kWh${P.length ? ` y ${eur(sum(P, x => x.eur))}` : ''}.${q ? ` Con el ${esc(car.n)}, por cada 10 kWh de batería el cargador marca ${num(q * 10)}.` : ''} Toca una para corregirla.</p><ul>${L.slice(0, 5).map(li).join('')}</ul>${L.length > 5 ? `<details id="cargas"><summary>Ver las otras ${L.length - 5}</summary><ul>${L.slice(5).map(li).join('')}</ul></details>` : ''}</section>`;
+}
 function viewReloj(now) {
   const P = Luz.plan(prices, cfg, now), k = uk(), today = parts(now).d, tom = addDays(today, 1), hasTom = !!prices[tom];
   if (!P.ix.days.length) return `<div class="night"><div class="wrap"><h2 class="title">Aún no hay precios</h2><p class="lead">${esc(status || 'Los estoy pidiendo a Red Eléctrica.')}</p></div></div>`;
@@ -108,7 +125,7 @@ function viewReloj(now) {
   else mid = `<span>Ahora</span><b>${cur == null ? '–' : num(cur * k * 100, 1)}</b><em>céntimos el kWh</em>`;
   if (!car) head = 'Así viene la luz hora a hora';
   else if (car.nofit) head = `Cargar ${num(car.a.kwh)} kWh necesita ${num(car.h, 2)} horas y no cabe en tu horario`;
-  else head = car.est ? `Carga prevista: ${dayWord(car.start, now)} de ${hm(car.start)} a ${hm(car.end)}` : `Cargar el coche te cuesta ${eur(car.cost)}`;
+  else head = car.est ? `Carga prevista: ${dayWord(car.start, now)} de ${hm(car.start)} a ${hm(car.end)}` : `Cargar del ${cfg.pct} al ${Luz.elegido(cfg).hasta}\u00a0% te cuesta ${eur(car.cost)}`;
   const seg = [['24', 'Próximas 24 h'], ['hoy', 'Hoy'], ['man', 'Mañana']].map(([v, t]) => `<button data-act="day" data-v="${v}" aria-pressed="${ui.day === v}" ${(v === 'man' && !hasTom) || (v === 'hoy' && !prices[today]) ? 'disabled' : ''}>${t}</button>`).join('');
   const vs = known.map(x => x.p * k), lo = known.length && known.reduce((a, b) => b.p < a.p ? b : a), hi = known.length && known.reduce((a, b) => b.p > a.p ? b : a);
   const old = P.ix.end <= now, late = !old && !hasTom && parts(now).h * 60 + parts(now).m > 21 * 60;
@@ -122,13 +139,14 @@ function viewReloj(now) {
     <div class="seg">${seg}</div>
     <div class="side"><h2>${head}</h2>
       ${note ? `<p class="note">${esc(note)}</p>` : ''}
-      ${car ? `<div class="load"><p><b>${num(car.a.kwh)} kWh</b><span class="mu">${num(car.h, 2)} h de carga</span></p><button data-act="load" data-n="-5" aria-label="Cargar 5 kWh menos">${ic('minus')}</button><button data-act="load" data-n="5" aria-label="Cargar 5 kWh más">${ic('plus')}</button></div>` : ''}
+      ${car ? battery() : ''}
       ${unit('unit')}
       <div class="trio"><div><span>Ahora</span><b>${cur == null ? '–' : eur(cur * k, ud())}</b></div>${lo ? `<div><span>Mínimo, ${parts(lo.t).h} h</span><b>${eur(lo.p * k, ud())}</b></div><div><span>Máximo, ${parts(hi.t).h} h</span><b>${eur(hi.p * k, ud())}</b></div>` : ''}</div>${ui.raw ? '<p class="hint">Precio del kWh sin impuestos ni bono social. El coste de cargar el coche es siempre lo que pagas tú.</p>' : ''}${setup}</div>
     <div class="key"><span><i style="background:var(--low)"></i>Barata</span><span><i style="background:var(--mid)"></i>Media</span><span><i style="background:var(--high)"></i>Cara</span><span><i style="background:var(--nk);height:5px;width:16px"></i>Carga del coche</span></div>
   </div></div>
   <div class="wrap"><div class="two"><section><h2 class="sec">Cuándo poner cada cosa</h2><p>La hora más barata para cada uno. Toca un aparato para ajustarlo.</p><ul>${P.items.map(row).join('')}</ul>${cfg.potencia ? '' : `<div style="padding-top:10px"><button class="btn" data-act="settings">${ic('plug')}Dime tu potencia contratada</button><p class="fine">Con ella evito que el coche y otro aparato coincidan y salte la luz.</p></div>`}</section>
   <section><h2 class="sec">Lo que yo haría</h2><p>Propuestas calculadas con los precios publicados y tus facturas.</p><div>${ideas.map(i => `<div class="idea"><i class="${/up|ban/.test(i.ic) ? 'w' : ''}">${ic(i.ic)}</i><p><b>${esc(i.t)}</b>${esc(i.x)}</p></div>`).join('') || '<p class="mu">Hoy no hay nada que destacar.</p>'}</div></section></div>
+  ${viewCargas()}
   <details id="horas" ${ui.table ? 'open' : ''}><summary>Ver todas las horas en una lista</summary><ul class="hrs">${S.L.map(x => `<li><i style="background:var(--${x.c || 'ln'})"></i>${hm(x.t)}<b>${x.p == null ? 'sin publicar' : eur(x.p * k, ud())}</b></li>`).join('')}</ul></details>
   <p class="fine">${ui.raw ? 'El coste de la carga parte del' : 'El precio de cada hora es el'} PVPC de Red Eléctrica con impuesto eléctrico (${num(cfg.iee, 2)} %) e IVA (${num(cfg.iva)} %)${cfg.bono ? ` y tu bono social del ${num(cfg.bonoHoy)} %${cfg.ef < cfg.bonoHoy - .05 ? `, que se queda en un ${num(cfg.ef)} % de media porque pasas del límite de kWh` : ''}` : ''}. No incluye la potencia ni el alquiler del contador.</p></div>`;
 }
@@ -246,15 +264,47 @@ function sheet(title, body, onsave) {
 const dec = s => { const t = String(s).trim(); return t === '' ? NaN : Number(t.replace(',', '.')); };
 const F = (id, l, v, x = '', s = '') => `<label class="fd" for="${id}">${l}<input id="${id}" value="${esc(v)}" ${x || 'inputmode="decimal"'} autocomplete="off">${s ? `<small>${s}</small>` : ''}</label>`;
 function editSheet(id) {
-  const a = cfg.aparatos.find(x => x.id === id); if (!a) return; const car = id === 'coche', any = a.from === a.to;
-  sheet(a.n, `<div class="fields">${F('e-kwh', car ? 'Energía por carga, kWh' : 'Consumo por uso, kWh', num(a.kwh, 2))}${car ? F('e-kw', 'Potencia de carga, kW', num(a.kw, 2), '', 'Enchufe normal 2,3. Cargador de pared 3,7 o 7,4.') : F('e-h', 'Duración, horas', num(a.h, 2))}${car ? '' : F('e-kw', 'Pico de potencia, kW', num(a.kw, 2), '', 'Para que no coincida con el coche.')}</div>
-  <label class="tog" for="e-any"><span>${car ? 'Siempre en casa' : 'A cualquier hora'}<small>Si no, solo busco dentro de su horario</small></span><input type="checkbox" id="e-any" ${any ? 'checked' : ''}></label>
-  <div class="fields" id="e-win">${F('e-from', car ? 'Llega a casa' : 'Desde', any ? (car ? '16:00' : '08:00') : a.from, 'type="time"')}${F('e-to', car ? 'Sale de casa' : 'Terminado antes de', any ? (car ? '07:00' : '22:00') : a.to, 'type="time"')}</div>${car ? `<label class="tog" for="e-finde" id="e-fl"><span>En casa los días libres<small>Fines de semana y festivos nacionales, todo el día</small></span><input type="checkbox" id="e-finde" ${a.finde ? 'checked' : ''}></label>` : ''}`, g => {
-    const n = dec(g('e-kwh').value), kw = dec(g('e-kw').value), h = car ? 1 : dec(g('e-h').value), an = g('e-any').checked, f = g('e-from').value, t = g('e-to').value;
+  const a = cfg.aparatos.find(x => x.id === id); if (!a) return; const any = a.from === a.to;
+  sheet(a.n, `<div class="fields">${F('e-kwh', 'Consumo por uso, kWh', num(a.kwh, 2))}${F('e-h', 'Duración, horas', num(a.h, 2))}${F('e-kw', 'Pico de potencia, kW', num(a.kw, 2), '', 'Para que no coincida con el coche.')}</div>
+  <label class="tog" for="e-any"><span>A cualquier hora<small>Si no, solo busco dentro de su horario</small></span><input type="checkbox" id="e-any" ${any ? 'checked' : ''}></label>
+  <div class="fields" id="e-win">${F('e-from', 'Desde', any ? '08:00' : a.from, 'type="time"')}${F('e-to', 'Terminado antes de', any ? '22:00' : a.to, 'type="time"')}</div>`, g => {
+    const n = dec(g('e-kwh').value), kw = dec(g('e-kw').value), h = dec(g('e-h').value), an = g('e-any').checked, f = g('e-from').value, t = g('e-to').value;
     if (!(n > 0 && n <= 150)) return 'Revisa los kWh.'; if (!(kw >= .1 && kw <= 22)) return 'Revisa la potencia.'; if (!(h >= .25 && h <= 12)) return 'La duración va de 0,25 a 12 horas.'; if (!an && (!f || !t || f === t)) return 'Pon una hora de inicio y otra de fin distintas.';
-    Object.assign(a, { kwh: n, kw, from: an ? '00:00' : f, to: an ? '00:00' : t }, car ? {} : { h }); if (car) { a.finde = g('e-finde').checked; cfg.listo = true; }
+    Object.assign(a, { kwh: n, kw, h, from: an ? '00:00' : f, to: an ? '00:00' : t });
   });
-  const sync = () => { $('#e-win').hidden = $('#e-any').checked; if (car) $('#e-fl').hidden = $('#e-any').checked; }; $('#e-any').onchange = sync; sync();
+  const sync = () => { $('#e-win').hidden = $('#e-any').checked; }; $('#e-any').onchange = sync; sync();
+}
+/* coche: cuál se carga, su batería y cuándo está en casa */
+function carSheet() {
+  const a = cfg.aparatos.find(x => x.id === 'coche'), any = a.from === a.to, L = cfg.coches.map(x => ({ ...x })); let cur = L.findIndex(x => x.id === cfg.coche);
+  const opts = () => L.map((x, i) => `<option value="${i}" ${i === cur ? 'selected' : ''}>${esc(x.n || 'Coche nuevo')}</option>`).join('') + '<option value="new">Añadir otro coche…</option>';
+  sheet('Coche', `<label class="fd" for="c-sel">Coche que cargas<select id="c-sel">${opts()}</select></label>
+  <div class="fields">${F('c-n', 'Nombre', '', 'maxlength="30"')}${F('c-neta', 'Batería neta, kWh', '')}${F('c-kw', 'Potencia de carga, kW', '', '', 'Enchufe normal 2,3. Cargador de pared 3,7 o 7,4.')}${F('c-hasta', 'Cargar hasta, %', '', 'inputmode="numeric"')}</div><button type="button" class="btn" id="c-del">Quitar este coche</button>
+  <label class="tog" for="e-any"><span>Siempre en casa<small>Si no, solo busco dentro de su horario</small></span><input type="checkbox" id="e-any" ${any ? 'checked' : ''}></label>
+  <div class="fields" id="e-win">${F('e-from', 'Llega a casa', any ? '16:00' : a.from, 'type="time"')}${F('e-to', 'Sale de casa', any ? '07:00' : a.to, 'type="time"')}</div><label class="tog" for="e-finde" id="e-fl"><span>En casa los días libres<small>Fines de semana y festivos nacionales, todo el día</small></span><input type="checkbox" id="e-finde" ${a.finde ? 'checked' : ''}></label>`, g => {
+    keep1(); const bad = L.findIndex(x => !x.n || !(x.neta >= 1 && x.neta <= 250) || !(x.kw >= .5 && x.kw <= 22) || !(x.hasta >= 10 && x.hasta <= 100));
+    if (bad >= 0) { const x = L[bad]; cur = bad; show(); return !x.n ? 'Ponle un nombre al coche.' : !(x.neta >= 1 && x.neta <= 250) ? 'Revisa la batería: va de 1 a 250 kWh.' : !(x.kw >= .5 && x.kw <= 22) ? 'Revisa la potencia: va de 0,5 a 22 kW.' : 'El porcentaje va de 10 a 100.'; }
+    const an = g('e-any').checked, f = g('e-from').value, t = g('e-to').value; if (!an && (!f || !t || f === t)) return 'Pon una hora de llegada y otra de salida distintas.';
+    Object.assign(a, { from: an ? '00:00' : f, to: an ? '00:00' : t, finde: g('e-finde').checked }); cfg.coches = L; cfg.coche = L[cur].id; cfg.listo = true; cfg = Luz.config(cfg, bills);
+  });
+  const v = id => $('#' + id), keep1 = () => Object.assign(L[cur], { n: v('c-n').value.trim(), neta: dec(v('c-neta').value), kw: dec(v('c-kw').value), hasta: Math.round(dec(v('c-hasta').value)) });
+  const show = () => { const x = L[cur], n = y => Number.isFinite(y) ? num(y, 2) : ''; v('c-sel').innerHTML = opts(); v('c-n').value = x.n; v('c-neta').value = n(x.neta); v('c-kw').value = n(x.kw); v('c-hasta').value = n(x.hasta); v('c-del').hidden = L.length < 2; };
+  v('c-sel').onchange = e => { const k = e.target.value; keep1(); if (k === 'new') { L.push({ id: 'c' + Date.now(), n: '', neta: NaN, kw: L[cur].kw, hasta: 100 }); cur = L.length - 1; } else cur = +k; show(); if (k === 'new') v('c-n').focus(); };
+  v('c-del').onclick = () => { if (!confirm(`¿Quitar ${L[cur].n || 'este coche'}?`)) return; L.splice(cur, 1); cur = 0; show(); };
+  const sync = () => { v('e-win').hidden = v('e-fl').hidden = v('e-any').checked; }; v('e-any').onchange = sync; sync(); show();
+}
+/* apuntar lo que marcó el cargador: de aquí aprende la estimación */
+function chargeSheet(n) {
+  const x = cfg.cargas[n], now = Date.now(), car = cfg.coches.find(c => c.id === x?.c) || Luz.elegido(cfg); let s = now;
+  if (!x) { const p = cfg.pctAt && Luz.plan(prices, cfg, cfg.pctAt).items.find(i => i.a.id === 'coche' && !i.nofit); s = p && p.start < now ? p.start : now - Luz.dur(cfg.aparatos.find(a => a.id === 'coche')) * H; }
+  sheet(x ? 'Corregir carga' : 'Apuntar carga', `<p class="mu">${esc(car.n)}, batería de ${num(car.neta)} kWh</p><div class="fields">${F('g-de', 'Empezó al, %', x ? x.de : cfg.pct, 'inputmode="numeric"')}${F('g-a', 'Acabó al, %', x ? x.a : car.hasta, 'inputmode="numeric"')}${F('g-f', 'Día que empezó', x ? x.f : parts(s).d, 'type="date"')}${F('g-h', 'Hora a la que empezó', x ? x.h : hm(s), 'type="time"')}</div>${F('g-kwh', 'kWh que marcó el cargador', x ? num(x.kwh, 2) : '', 'inputmode="decimal" placeholder="5"', 'Con el día y la hora calculo lo que te costó.')}${x ? `<button type="button" class="btn" data-act="uncarga" data-n="${n}">Borrar esta carga</button>` : ''}`, g => {
+    const de = Math.round(dec(g('g-de').value)), a = Math.round(dec(g('g-a').value)), kwh = dec(g('g-kwh').value), f = g('g-f').value, h = g('g-h').value;
+    if (!(de >= 0 && de < 100)) return 'El porcentaje inicial va de 0 a 99.'; if (!(a > de && a <= 100)) return 'El porcentaje final tiene que ser mayor que el inicial.'; if (!f || !h) return 'Pon el día y la hora en que empezó.'; if (at(f, h) > Date.now()) return 'Esa hora aún no ha llegado.';
+    const net = car.neta * (a - de) / 100; if (!(kwh > 0)) return 'Escribe los kWh que marcó el cargador.'; if (kwh < net * .5 || kwh > net * 2 + 2) return `Del ${de} al ${a} % caben unos ${num(net)} kWh. Revisa los kWh o los porcentajes.`;
+    const y = { f, h, c: car.id, de, a, kwh, eur: pagado(f, h, kwh, car.kw) ?? (x && x.f === f && x.h === h && x.kwh === kwh ? x.eur : null) };
+    if (x) cfg.cargas[n] = y; else cfg.cargas.push(y); cfg = Luz.config(cfg, bills);
+  });
+  if (!x) $('#g-kwh').focus();
 }
 function settingsSheet() {
   sheet('Ajustes', `<div class="fields">${F('s-pot', 'Potencia contratada, kW', cfg.potencia ? num(cfg.potencia, 2) : '', 'inputmode="decimal" placeholder="4,6"', 'La de valle si tienes dos. Está en la factura.')}${F('s-iva', 'IVA, %', num(cfg.iva, 2))}${F('s-iee', 'Impuesto eléctrico, %', num(cfg.iee, 4))}${F('s-bono', 'Bono social, %', num(cfg.bonoHoy, 2), '', 'Déjalo en 0 si no lo tienes.')}${F('s-lim', 'Límite del bono, kWh al año', num(cfg.limite, 0).replace(/\D/g, ''), '', 'Familia numerosa: 4761.')}</div><div>${cfg.aparatos.map(a => `<label class="tog" for="on-${esc(a.id)}"><span>${esc(a.n)}</span><input type="checkbox" id="on-${esc(a.id)}" ${a.on ? 'checked' : ''}></label>`).join('')}</div><p class="fine">Los precios de mañana llegan cada día hacia las 20:30, al abrir la app. Tus facturas y ajustes se guardan solo en este dispositivo: exporta una copia de vez en cuando.</p><div class="acts"><button type="button" class="btn" data-act="export">${ic('down2')}Exportar copia</button><button type="button" class="btn" data-act="import">${ic('up2')}Importar copia</button></div>`, g => {
@@ -299,7 +349,7 @@ function chrome() {
   $('#dock').innerHTML = NAV.map(([k, l, i]) => `<button data-act="nav" data-v="${k}" ${ui.view === k ? 'aria-current="page"' : ''}>${ic(i)}<span>${l}</span></button>`).join('');
 }
 function render() {
-  if (!loaded || $('dialog[open]')) return; if (document.activeElement?.id === 'fija') { fixedOut(); return; }
+  if (drag || !loaded || $('dialog[open]')) return; if (document.activeElement?.id === 'fija') { fixedOut(); return; }
   const open = $$('main details[open]').map(d => d.id), f = document.activeElement?.dataset, now = Date.now();
   $('#view').innerHTML = { reloj: viewReloj, precios: viewPrecios, facturas: viewFacturas }[ui.view](now);
   open.forEach(id => { const d = document.getElementById(id); if (d) d.open = true; });
@@ -308,13 +358,19 @@ function render() {
 }
 const ACT = {
   nav: d => { if (location.hash !== '#' + d.v) location.hash = d.v; else route(); }, day: d => { ui.day = d.v; ui.sel = null; render(); }, metric: d => { ui.metric = d.v; render(); }, raw: d => { ui.raw = d.v === '1'; LS.set('luz.neto', ui.raw); render(); },
-  load: d => { const a = cfg.aparatos.find(x => x.id === 'coche'); a.kwh = Math.min(100, Math.max(5, Math.round((a.kwh + +d.n) / 5) * 5)); save(); render(); },
-  edit: d => editSheet(d.id), settings: () => settingsSheet(), bill: d => billSheet(+d.n), export: exportCopy, import: importCopy,
+  pct: d => { setPct(cfg.pct + +d.n); save(); render(); }, carga: d => chargeSheet(+d.n),
+  uncarga: d => { if (!confirm('¿Borrar esta carga?')) return; cfg.cargas.splice(+d.n, 1); cfg = Luz.config(cfg, bills); save(); $('dialog[open] [data-close]').click(); render(); toast('Carga borrada'); },
+  edit: d => d.id === 'coche' ? carSheet() : editSheet(d.id), settings: () => settingsSheet(), bill: d => billSheet(+d.n), export: exportCopy, import: importCopy,
   unbill: d => { const old = bills; if (!confirm('¿Borrar esta factura?')) return; bills = old.filter((_, i) => i !== +d.n); cfg = Luz.config(cfg, bills); save(); $('dialog[open] [data-close]').click(); render(); toast('Factura borrada'); },
   mode: () => { const o = ['auto', 'light', 'dark'], n = o[(o.indexOf(mode()) + 1) % 3]; document.documentElement.dataset.mode = n; try { localStorage.setItem('luz.mode', n); } catch (e) {} chrome(); $('[data-act=mode]').focus(); toast(n === 'auto' ? 'Aspecto automático, como tu dispositivo' : `Aspecto ${MODE[n]}`); }
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) { ACT[b.dataset.act]?.(b.dataset); return; } const h = e.target.closest('.hr'); if (h) { ui.sel = ui.sel === +h.dataset.t ? null : +h.dataset.t; render(); } });
-document.addEventListener('input', e => { if (e.target.id === 'fija') { ui.fixed = e.target.value; LS.set('luz.fija', ui.fixed); fixedOut(); } });
+/* mientras se arrastra solo cambian las cifras; al soltar se recalcula todo */
+let drag = false;
+document.addEventListener('change', e => { if (e.target.id === 'pct') { drag = false; save(); render(); $('#pct')?.focus({ preventScroll: true }); } });
+document.addEventListener('input', e => {
+  if (e.target.id === 'pct') { drag = true; setPct(+e.target.value); const t = e.target; t.value = cfg.pct; t.style.setProperty('--p', cfg.pct); t.setAttribute('aria-valuetext', cfg.pct + ' %'); $('#pv').textContent = cfg.pct + ' %'; $('#pk').innerHTML = gasto(); }
+  if (e.target.id === 'fija') { ui.fixed = e.target.value; LS.set('luz.fija', ui.fixed); fixedOut(); } });
 function route() { const v = location.hash.slice(1); ui.view = NAV.some(n => n[0] === v) ? v : 'reloj'; chrome(); render(); scrollTo(0, 0); }
 addEventListener('hashchange', route); addEventListener('scroll', hideTip, { passive: true });
 matchMedia('(prefers-color-scheme:dark)').addEventListener?.('change', chrome);

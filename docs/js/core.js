@@ -26,6 +26,8 @@ const Luz = (() => {
 
   const BASE = {
     v: 1, iva: 21, iee: 5.1127, bono: 0, bonoHasta: '', limite: 4761, potencia: null, listo: false,
+    /* neta: kWh útiles de la batería; hasta: % al que se carga. pct: % de batería al enchufar */
+    coches: [{ id: 'ebro-s800', n: 'Ebro S800 PHEV', neta: 18.3, kw: 3.7, hasta: 100 }], coche: 'ebro-s800', pct: 20, pctAt: 0, cargas: [],
     aparatos: [
       { id: 'coche', n: 'Coche', ic: 'car', kwh: 15, kw: 3.7, from: '16:00', to: '07:00', finde: true, on: true },
       { id: 'lavadora', n: 'Lavadora', ic: 'washer', kwh: 0.9, h: 2, kw: 2, from: '08:00', to: '22:00', on: true },
@@ -41,7 +43,7 @@ const Luz = (() => {
     c.bonoHoy = p; c.ef = p * (u > c.limite ? c.limite / u : 1); return c;
   }
   function config(o, bills = [], now = Date.now()) {
-    const c = JSON.parse(JSON.stringify(BASE)); if (!o) return descuento(c, bills, now);
+    const c = JSON.parse(JSON.stringify(BASE)); if (!o) return descuento(llenar(c), bills, now);
     const num = (v, d, a, b) => Number.isFinite(+v) && v !== null && v !== '' ? Math.min(b, Math.max(a, +v)) : d;
     const time = (v, d) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : d;
     c.iva = num(o.iva, c.iva, 0, 40); c.iee = num(o.iee, c.iee, 0, 20); c.bono = num(o.bono, 0, 0, 80); c.limite = num(o.limite, 4761, 1, 50000); c.bonoHasta = /^\d{4}-\d\d-\d\d$/.test(o.bonoHasta) ? o.bonoHasta : ''; c.potencia = num(o.potencia, null, 0.5, 50); c.listo = !!o.listo;
@@ -51,7 +53,26 @@ const Luz = (() => {
     }));
     /* ajustes guardados antes de separar el fin de semana: si tenían el horario supuesto, pasa al nuevo */
     for (const [i, a] of c.aparatos.entries()) if (a.id === 'coche' && o.aparatos?.[i]?.finde === undefined && a.from === '22:00' && a.to === '08:00') Object.assign(a, { from: '16:00', to: '07:00' });
-    return descuento(c, bills, now);
+    /* ajustes de antes de elegir coche: se conserva la potencia de carga que hubiera */
+    const old = c.aparatos.find(a => a.id === 'coche'); if (old) c.coches[0].kw = old.kw;
+    if (Array.isArray(o.coches) && o.coches.length) c.coches = o.coches.map(x => ({ id: String(x.id), n: String(x.n || 'Coche').slice(0, 30), neta: num(x.neta, 50, 1, 250), kw: num(x.kw, 3.7, .5, 22), hasta: Math.round(num(x.hasta, 100, 10, 100)) }));
+    c.coche = c.coches.some(x => x.id === o.coche) ? o.coche : c.coches[0].id; c.pct = Math.round(num(o.pct, 20, 0, 99)); c.pctAt = num(o.pctAt, 0, 0, 9e15);
+    c.cargas = (Array.isArray(o.cargas) ? o.cargas : []).filter(x => x && /^\d{4}-\d\d-\d\d$/.test(x.f) && /^([01]\d|2[0-3]):[0-5]\d$/.test(x.h) && x.de >= 0 && x.a <= 100 && x.a > x.de && x.kwh > 0 && x.kwh < 300).map(x => ({ f: x.f, h: x.h, c: String(x.c), de: +x.de, a: +x.a, kwh: +x.kwh, eur: x.eur != null && Number.isFinite(+x.eur) ? +x.eur : null })).sort((x, y) => x.f + x.h < y.f + y.h ? -1 : 1).slice(-400);
+    return descuento(llenar(c), bills, now);
+  }
+  /* kWh que saldrán del enchufe para ir de un % a otro. Parte de un 12 % de pérdidas y aprende de las cargas apuntadas:
+     las que empezaron con una batería parecida mandan, y el resto corrige el punto de partida */
+  const PERD = 1.12;
+  function estima(c, car, de, a) {
+    const L = c.cargas.filter(x => x.c === car.id), f = x => x.kwh / (car.neta * (x.a - x.de) / 100);
+    const base = (PERD * 2 + L.reduce((s, x) => s + f(x), 0)) / (2 + L.length); let w = .05, s = base * .05;
+    for (const x of L) { const k = Math.exp(-(((de - x.de) / 12) ** 2)); w += k; s += k * f(x); }
+    return { kwh: car.neta * (a - de) / 100 * s / w, n: L.length, f: s / w };
+  }
+  const elegido = c => c.coches.find(x => x.id === c.coche) || c.coches[0];
+  function llenar(c) {
+    const car = elegido(c), a = c.aparatos.find(x => x.id === 'coche'); c.pct = Math.min(c.pct, car.hasta - 1);
+    if (a) { a.kw = car.kw; a.kwh = Math.max(.1, +estima(c, car, c.pct, car.hasta).kwh.toFixed(2)); } return c;
   }
   const taxes = c => (1 + c.iee / 100) * (1 + c.iva / 100), tax = c => taxes(c) * (1 - (c.ef || 0) / 100); /* tax incluye el bono social */
   const dur = a => Math.max(.25, Math.ceil((a.id === 'coche' ? a.kwh / a.kw : a.h) * 4 - 1e-6) / 4);
@@ -179,10 +200,10 @@ const Luz = (() => {
   /* texto del aviso de cada noche */
   function aviso(prices, cfg, now) {
     const P = plan(prices, cfg, now), L = [];
-    for (const i of P.items) if (!i.nofit && !i.est) L.push(`${i.a.n}: ${dayWord(i.start, now)} de ${hm(i.start)} a ${hm(i.end)}${i.a.id === 'coche' ? ` (${eur(i.cost)})` : ''}`);
+    for (const i of P.items) if (!i.nofit && !i.est) L.push(`${i.a.n}: ${dayWord(i.start, now)} de ${hm(i.start)} a ${hm(i.end)}${i.a.id === 'coche' ? ` (del ${cfg.pct} al ${elegido(cfg).hasta} %, ${eur(i.cost)})` : ''}`);
     const id = ideas(prices, cfg, now, P)[0];
     return L.join('\n') + (id ? `\n${id.t}. ${id.x}` : '');
   }
-  return { H, Q, BASE, parts, addDays, at, hm, eur, config, anual, BONO_FIN, tax, taxes, dur, index, cost, best, plan, block, ideas, festivo, aviso, pvpc, esios, mean, dayWord };
+  return { H, Q, BASE, estima, elegido, parts, addDays, at, hm, eur, config, anual, BONO_FIN, tax, taxes, dur, index, cost, best, plan, block, ideas, festivo, aviso, pvpc, esios, mean, dayWord };
 })();
 if (typeof module !== 'undefined') module.exports = Luz;
