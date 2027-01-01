@@ -29,10 +29,7 @@ const Luz = (() => {
     /* neta: kWh útiles de la batería; hasta: % al que se carga. pct: % de batería al enchufar */
     coches: [{ id: 'ebro-s800', n: 'Ebro S800 PHEV', neta: 18.3, kw: 3.7, hasta: 100 }], coche: 'ebro-s800', pct: 20, pctAt: 0, cargas: [],
     aparatos: [
-      { id: 'coche', n: 'Coche', ic: 'car', kwh: 15, kw: 3.7, from: '16:00', to: '07:00', finde: true, on: true },
-      { id: 'lavadora', n: 'Lavadora', ic: 'washer', kwh: 0.9, h: 2, kw: 2, from: '08:00', to: '22:00', on: true },
-      { id: 'lavavajillas', n: 'Lavavajillas', ic: 'dish', kwh: 1.1, h: 3, kw: 1.8, from: '00:00', to: '00:00', on: true },
-      { id: 'secadora', n: 'Secadora', ic: 'dryer', kwh: 1.8, h: 2, kw: 1, from: '08:00', to: '22:00', on: true }
+      { id: 'coche', n: 'Coche', ic: 'car', kwh: 15, kw: 3.7, from: '16:00', to: '07:00', finde: true, on: true }
     ]
   };
   /* bono social: solo descuenta hasta un límite anual de kWh, y el 42,5 % extraordinario tiene fecha de fin */
@@ -47,14 +44,13 @@ const Luz = (() => {
     const num = (v, d, a, b) => Number.isFinite(+v) && v !== null && v !== '' ? Math.min(b, Math.max(a, +v)) : d;
     const time = (v, d) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : d;
     c.iva = num(o.iva, c.iva, 0, 40); c.iee = num(o.iee, c.iee, 0, 20); c.bono = num(o.bono, 0, 0, 80); c.limite = num(o.limite, 4761, 1, 50000); c.bonoHasta = /^\d{4}-\d\d-\d\d$/.test(o.bonoHasta) ? o.bonoHasta : ''; c.potencia = num(o.potencia, null, 0.5, 50); c.listo = !!o.listo;
-    if (Array.isArray(o.aparatos) && o.aparatos.length) c.aparatos = o.aparatos.map(a => ({
-      id: String(a.id), n: String(a.n || 'Aparato').slice(0, 24), ic: String(a.ic || 'plug'), kwh: num(a.kwh, 1, .1, 150), kw: num(a.kw, 1, .1, 22),
-      ...(a.id === 'coche' ? {} : { h: num(a.h, 1, .25, 12) }), from: time(a.from, '00:00'), to: time(a.to, '00:00'), ...(a.id === 'coche' ? { finde: a.finde !== false } : {}), on: a.on !== false
-    }));
+    /* la app es solo del coche: los electrodomésticos de copias anteriores se descartan */
+    const a0 = (Array.isArray(o.aparatos) ? o.aparatos : []).find(a => a?.id === 'coche'), co = c.aparatos[0];
+    if (a0) Object.assign(co, { kw: num(a0.kw, 3.7, .5, 22), from: time(a0.from, '00:00'), to: time(a0.to, '00:00'), finde: a0.finde !== false });
     /* ajustes guardados antes de separar el fin de semana: si tenían el horario supuesto, pasa al nuevo */
-    for (const [i, a] of c.aparatos.entries()) if (a.id === 'coche' && o.aparatos?.[i]?.finde === undefined && a.from === '22:00' && a.to === '08:00') Object.assign(a, { from: '16:00', to: '07:00' });
+    if (a0 && a0.finde === undefined && co.from === '22:00' && co.to === '08:00') Object.assign(co, { from: '16:00', to: '07:00' });
     /* ajustes de antes de elegir coche: se conserva la potencia de carga que hubiera */
-    const old = c.aparatos.find(a => a.id === 'coche'); if (old) c.coches[0].kw = old.kw;
+    c.coches[0].kw = co.kw;
     if (Array.isArray(o.coches) && o.coches.length) c.coches = o.coches.map(x => ({ id: String(x.id), n: String(x.n || 'Coche').slice(0, 30), neta: num(x.neta, 50, 1, 250), kw: num(x.kw, 3.7, .5, 22), hasta: Math.round(num(x.hasta, 100, 10, 100)) }));
     c.coche = c.coches.some(x => x.id === o.coche) ? o.coche : c.coches[0].id; c.pct = Math.round(num(o.pct, 20, 0, 99)); c.pctAt = num(o.pctAt, 0, 0, 9e15);
     c.cargas = (Array.isArray(o.cargas) ? o.cargas : []).filter(x => x && /^\d{4}-\d\d-\d\d$/.test(x.f) && /^([01]\d|2[0-3]):[0-5]\d$/.test(x.h) && x.de >= 0 && x.a <= 100 && x.a > x.de && x.kwh > 0 && x.kwh < 300).map(x => ({ f: x.f, h: x.h, c: String(x.c), de: +x.de, a: +x.a, kwh: +x.kwh, eur: x.eur != null && Number.isFinite(+x.eur) ? +x.eur : null })).sort((x, y) => x.f + x.h < y.f + y.h ? -1 : 1).slice(-400);
@@ -71,11 +67,11 @@ const Luz = (() => {
   }
   const elegido = c => c.coches.find(x => x.id === c.coche) || c.coches[0];
   function llenar(c) {
-    const car = elegido(c), a = c.aparatos.find(x => x.id === 'coche'); c.pct = Math.min(c.pct, car.hasta - 1);
-    if (a) { a.kw = car.kw; a.kwh = Math.max(.1, +estima(c, car, c.pct, car.hasta).kwh.toFixed(2)); } return c;
+    const car = elegido(c), a = c.aparatos[0]; c.pct = Math.min(c.pct, car.hasta - 1);
+    a.kw = car.kw; a.kwh = Math.max(.1, +estima(c, car, c.pct, car.hasta).kwh.toFixed(2)); return c;
   }
   const taxes = c => (1 + c.iee / 100) * (1 + c.iva / 100), tax = c => taxes(c) * (1 - (c.ef || 0) / 100); /* tax incluye el bono social */
-  const dur = a => Math.max(.25, Math.ceil((a.id === 'coche' ? a.kwh / a.kw : a.h) * 4 - 1e-6) / 4);
+  const dur = a => Math.max(.25, Math.ceil(a.kwh / a.kw * 4 - 1e-6) / 4);
 
   /* índice hora→precio */
   function index(prices) {
@@ -121,35 +117,28 @@ const Luz = (() => {
     let d = parts(w[0]).d; while (at(d, a.to) < w[0] + L + Q) d = addDays(d, 1);
     return [w[0], Math.min(w[1], Math.max(ix.end, at(d, a.to)))];
   }
-  /* mejor hueco para un aparato; busy = lo ya colocado, para no saltar los plomos */
-  function best(ix, a, now, cfg, busy = []) {
+  /* mejor hueco seguido para cargar */
+  function best(ix, a, now, cfg) {
     const h = dur(a), L = h * H, W = windows(a, now), k = tax(cfg);
-    const clash = s => cfg.potencia && busy.some(b => s < b.end && s + L > b.start && b.kw + a.kw + .3 > cfg.potencia);
     const scan = (get, wins) => {
-      let r = null, dodge = null;
+      let r = null;
       for (const [s0, e] of wins) for (let s = Math.ceil(s0 / Q) * Q; s + L <= e; s += Q) {
         const c = cost(get, s, h, a.kwh); if (c == null) continue;
-        if (clash(s)) { if (!dodge || c < dodge.c - 1e-9) dodge = { s, c }; continue; }
         if (!r || c < r.c - 1e-9) r = { s, c };
       }
-      return r && { ...r, moved: !!dodge && dodge.c < r.c - 1e-9 };
+      return r;
     };
     const fit = W.filter(([s, e]) => e - Math.ceil(s / Q) * Q >= L);
     if (!fit.length) return { a, h, nofit: true };
     let r = null, est = false;
-    if (a.id === 'coche' && a.from !== a.to) { const w = stay(ix, a, now); r = scan(w[1] > ix.end ? ix.guess : ix.get, [w]); est = !!r && r.s + L > ix.end; }
+    if (a.from !== a.to) { const w = stay(ix, a, now); r = scan(w[1] > ix.end ? ix.guess : ix.get, [w]); est = !!r && r.s + L > ix.end; }
     else { r = scan(ix.get, fit.map(([s, e]) => [s, Math.min(e, ix.end)])); if (!r) { est = true; r = scan(ix.guess, fit.map(([s, e]) => [s, Math.min(e, now + 36 * H)])); } }
     if (!r) return { a, h, nofit: true };
     let worst = 0; for (let s = Math.ceil(now / Q) * Q; s + L <= ix.end; s += Q) { const c = cost(ix.get, s, h, a.kwh); if (c > worst) worst = c; }
-    return { a, h, start: r.s, end: r.s + L, kw: a.kw, cost: r.c * k, worst: worst * k, save: est ? null : Math.max(0, worst - r.c) * k, est, moved: r.moved };
+    return { a, h, start: r.s, end: r.s + L, kw: a.kw, cost: r.c * k, worst: worst * k, save: est ? null : Math.max(0, worst - r.c) * k, est };
   }
   function plan(prices, cfg, now) {
-    const ix = index(prices), busy = [], items = [];
-    if (!ix.days.length) return { ix, items };
-    for (const a of cfg.aparatos.filter(a => a.on)) {
-      const lav = a.id === 'secadora' && items.find(i => i.a.id === 'lavadora' && !i.nofit); /* la ropa se seca después de lavarla */
-      const r = best(ix, a, lav ? Math.max(now, lav.end) : now, cfg, busy); items.push(r); if (!r.nofit) busy.push(r); }
-    return { ix, items };
+    const ix = index(prices); return { ix, items: ix.days.length ? cfg.aparatos.map(a => best(ix, a, now, cfg)) : [] };
   }
   /* bloque de n horas seguidas más caro o más barato entre dos instantes */
   function block(ix, from, to, n, hi) {
@@ -172,11 +161,12 @@ const Luz = (() => {
     }
     if (prices[tom] && prices[today]) {
       const a = mean(prices[today]), b = mean(prices[tom]), v = a > 0 ? (b / a - 1) * 100 : 0;
-      if (Math.abs(v) >= 10) out.push(v > 0 ? { ic: 'up', t: `Mañana la luz sube un ${Math.round(v)} %`, x: 'Lo que puedas adelantar a hoy, mejor.' } : { ic: 'down', t: `Mañana la luz baja un ${Math.round(-v)} %`, x: 'Lo que no corra prisa, déjalo para mañana.' });
+      const d = car && !car.nofit && !car.est ? parts(car.start).d : '';
+      if (v >= 10 && d === today) out.push({ ic: 'up', t: `Mañana la luz sube un ${Math.round(v)} %`, x: 'Mejor cargar hoy que esperar.' });
+      if (v <= -10 && d === tom) out.push({ ic: 'down', t: `Mañana la luz baja un ${Math.round(-v)} %`, x: 'Si el coche aguanta, espera a mañana para cargar.' });
     }
     const w = block(ix, now, Math.min(ix.end, now + 24 * H), 3, true);
-    if (w) out.push({ ic: 'ban', t: `Evita ${dayWord(w.s, now)} de ${hm(w.s)} a ${hm(w.e)}`, x: `Es el tramo más caro que viene: ${eur(w.c * k, 3)} el kWh con impuestos.` });
-    const mv = items.filter(i => i.moved); if (mv.length) out.push({ ic: 'plug', t: 'He separado aparatos para no pasarte de potencia', x: `${mv.map(i => i.a.n).join(' y ')} no ${mv.length > 1 ? 'van' : 'va'} en su hora más barata porque coincidiría con otro consumo grande.` });
+    if (w) out.push({ ic: 'ban', t: `No cargues ${dayWord(w.s, now)} de ${hm(w.s)} a ${hm(w.e)}`, x: `Es el tramo más caro que viene: ${eur(w.c * k, 3)} el kWh con impuestos.` });
     return out;
   }
   /* respuesta de Red Eléctrica (apidatos) → {día: [€/kWh por hora]}; solo días completos */
@@ -200,7 +190,7 @@ const Luz = (() => {
   /* texto del aviso de cada noche */
   function aviso(prices, cfg, now) {
     const P = plan(prices, cfg, now), L = [];
-    for (const i of P.items) if (!i.nofit && !i.est) L.push(`${i.a.n}: ${dayWord(i.start, now)} de ${hm(i.start)} a ${hm(i.end)}${i.a.id === 'coche' ? ` (del ${cfg.pct} al ${elegido(cfg).hasta} %, ${eur(i.cost)})` : ''}`);
+    for (const i of P.items) if (!i.nofit && !i.est) L.push(`Coche: ${dayWord(i.start, now)} de ${hm(i.start)} a ${hm(i.end)} (del ${cfg.pct} al ${elegido(cfg).hasta} %, ${eur(i.cost)})`);
     const id = ideas(prices, cfg, now, P)[0];
     return L.join('\n') + (id ? `\n${id.t}. ${id.x}` : '');
   }

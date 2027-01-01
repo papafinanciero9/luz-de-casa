@@ -10,7 +10,7 @@ const now=L.at('2026-12-31','20:31'),P=L.plan(pr,c,now);
 let b=null;for(let s=L.at('2026-12-31','20:45');s+4.25*L.H<=L.at('2027-01-02');s+=9e5){const v=L.cost(P.ix.get,s,4.25,15);if(!b||v<b.v-1e-9)b={s,v}}
 A.equal(P.items[0].start,b.s);A(Math.abs(P.items[0].cost-b.v*L.tax(c))<1e-9);
 const am=L.plan({'2026-12-30':base,'2026-12-31':base},c,L.at('2026-12-31','10:00'));A(am.items[0].est);
-c.potencia=4.6;const p2=L.plan(pr,c,now).items;for(const x of p2)for(const y of p2)if(x!==y&&x.start<y.end&&x.end>y.start)A(x.kw+y.kw+.3<=4.6);
+A.equal(P.items.length,1);
 c.aparatos[0].finde=false;c.aparatos[0].kwh=100;A(L.plan(pr,c,now).items[0].nofit);A.deepEqual(L.plan({},c,now).items,[]);
 // lectura de la respuesta de Red Eléctrica: por horas, por cuartos de hora y con un día incompleto
 const day=(d,n,m)=>Array.from({length:n},(_,i)=>({datetime:new Date(L.at(d)+i*m*6e4).toISOString(),value:100+i}));
@@ -48,4 +48,10 @@ near(k([...Array.from({length:20},(_,i)=>ch(20,16.4,String(i+1).padStart(2,'0'))
 const o=L.config({aparatos:[{id:'coche',kw:4.6,kwh:15,from:'22:00',to:'08:00'}]});A.equal(o.coches[0].kw,4.6);A.equal(o.aparatos[0].kw,4.6);A.equal(o.aparatos[0].from,'16:00');
 const n=L.config({coches:[...o.coches,{id:'x',n:'Nuevo',neta:60,kw:7.4,hasta:80}],coche:'x',pct:90,cargas:[ch(80,5)]});A.equal(n.pct,79);A.equal(n.aparatos[0].kw,7.4);near(n.aparatos[0].kwh,60*.01*1.12,.01,'no mezcla coches');
 A.equal(L.config({cargas:[{f:'x'},null,{...ch(80,5),a:70},ch(10,-1)]}).cargas.length,0);A.deepEqual(L.config(JSON.parse(JSON.stringify(n))).coches,n.coches);}
+// las copias con electrodomésticos se quedan solo con el coche, aunque estuviera apagado o no fuera el primero
+{const o=L.config({potencia:4.6,aparatos:[{id:'lavadora',n:'Lavadora',kwh:.9,h:2,kw:2,from:'08:00',to:'22:00',on:true},{id:'coche',kw:7.4,from:'20:00',to:'08:00',finde:false,on:false}]});
+A.deepEqual(o.aparatos.map(a=>[a.id,a.kw,a.from,a.to,a.finde]),[['coche',7.4,'20:00','08:00',false]]);A.equal(L.config({aparatos:[{id:'secadora'}]}).aparatos[0].from,'16:00');
+A.equal(L.aviso(pr,L.config(),now).split('\n').filter(x=>/^\S+: /.test(x)).length,1);
+// subir o bajar mañana solo se dice si concuerda con la hora elegida
+for(const f of[.7,1.4]){const q={...pr,'2027-01-01':base.map(x=>x*f)},Q=L.plan(q,L.config(),now),d=L.parts(Q.items[0].start).d;for(const x of L.ideas(q,L.config(),now,Q))if(/sube|baja un/.test(x.t))A.equal(d,/sube/.test(x.t)?'2026-12-31':'2027-01-01');}}
 console.log('Cálculo: correcto');
