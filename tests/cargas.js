@@ -9,7 +9,9 @@ const bills = [{ inicio: L.addDays(today, -45), fin: L.addDays(today, -14), prov
 (async () => {
   const srv = http.createServer((q, r) => { const u = q.url.split('?')[0], f = path.join(root, u === '/' ? 'index.html' : u); if (fs.existsSync(f)) r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/json' }).end(fs.readFileSync(f)); else r.writeHead(404).end(); }).listen(8125);
   const b = await chromium.launch(), url = 'http://localhost:8125/', errs = [];
-  const open = async (w, dark, data) => { const c = await b.newContext({ viewport: { width: w, height: 844 }, colorScheme: dark ? 'dark' : 'light', deviceScaleFactor: 2, serviceWorkers: 'block' }), p = await c.newPage(); p.setDefaultTimeout(6000); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept()); await c.route(/ree\.es/, r => r.fulfill({ status: 403, body: '' })); await p.addInitScript(([d, t]) => { if (d && !localStorage.getItem('luz.casa')) { localStorage.setItem('luz.casa', JSON.stringify(d)); localStorage.setItem('luz.precios', JSON.stringify(t)); } }, [data, all]); await p.clock.setFixedTime(L.at(today, '20:31')); await p.goto(url); await p.waitForSelector('.dial'); return p; };
+  const open = async (w, dark, data) => { const c = await b.newContext({ viewport: { width: w, height: 844 }, colorScheme: dark ? 'dark' : 'light', deviceScaleFactor: 2, serviceWorkers: 'block' }), p = await c.newPage(); p.setDefaultTimeout(6000); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept()); await c.route(/ree\.es/, r => r.fulfill({ status: 403, body: '' })); let gas = 1.5, n = 0, off = false; p.gas = (v, o) => { gas = v; off = !!o; }; p.gasN = () => n;
+    await c.route('https://energia.serviciosmin.gob.es/**', r => { n++; if (off) return r.abort(); A.match(r.request().url(), /FiltroProvinciaProducto\/50\/1$/); const E = (i, m, v, t = 'P') => ({ IDEESS: i, Municipio: m, 'Rótulo': 'MARCA ' + i, 'Dirección': 'CALLE ' + i, PrecioProducto: v.toFixed(3).replace('.', ','), 'Tipo Venta': t }); r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { ListaEESSPrecio: [E('1', 'Zaragoza', gas), E('2', 'Zaragoza', gas + .1), E('3', 'Utebo', gas - .1), E('4', 'Utebo', .9, 'R'), { ...E('5', 'Utebo', 1), PrecioProducto: '' }], ResultadoConsulta: 'OK' } }); });
+    await p.addInitScript(([d, t]) => { if (d && !localStorage.getItem('luz.casa')) { localStorage.setItem('luz.casa', JSON.stringify(d)); localStorage.setItem('luz.precios', JSON.stringify(t)); } }, [data, all]); await p.clock.setFixedTime(L.at(today, '20:31')); await p.goto(url); await p.waitForSelector('.dial'); return p; };
   const shot = async (p, n, full = true) => { const o = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); A(o <= 0, `${n} se sale ${o} px`); if (out) await p.screenshot({ path: path.join(out, n + '.png'), fullPage: full }); }, ok = p => p.click('dialog .btn.pri'), err = p => p.textContent('.err');
   /* móvil recién estrenado */
   const nuevo = async () => {
@@ -30,6 +32,23 @@ const bills = [{ inicio: L.addDays(today, -45), fin: L.addDays(today, -14), prov
     await p.reload(); await p.waitForSelector('h2:has-text("solo llegas al")'); await p.click('[data-act=unmeta]'); await p.waitForSelector('.ver');
     await p.goto(url + '#cargas'); await p.waitForSelector('text=Apunta tu primera carga'); await shot(p, 'c-cargas-vacio');
   };
+  /* gasolina oficial: falla, media, gasolinera, puesta al día y vuelta a mano */
+  const gasolina = async () => {
+    const p = await open(390, 0, { v: 1, bills, cfg: { cargas } }), G = () => p.evaluate(() => JSON.parse(localStorage.getItem('luz.casa')).cfg), txt = (id, re) => p.waitForFunction(([i, r]) => new RegExp(r).test(document.querySelector(i)?.textContent || ''), [id, re]); await p.goto(url + '#cargas');
+    p.gas(1.5, 1); await p.click('[data-act=gas]'); await p.selectOption('#g-p', '50'); await txt('#g-s', 'No he podido'); A.equal(await p.inputValue('#g-p'), '');
+    p.gas(1.5); await p.selectOption('#g-p', '50'); await txt('#g-s', 'Precio oficial'); A.equal(await p.inputValue('#g-v'), '1,5'); await p.selectOption('#g-m', 'Zaragoza'); A.equal(await p.inputValue('#g-v'), '1,55'); await p.selectOption('#g-e', '2'); A.equal(await p.inputValue('#g-v'), '1,6'); await p.waitForTimeout(450); await shot(p, 'c-gas', false); await ok(p);
+    await txt('main', 'MARCA 2, Zaragoza'); let o = await G(); A.equal(o.gaso, 1.6); A.equal(o.gasf.e, '2'); const n = p.gasN(); await p.reload(); await p.waitForSelector('.mnav'); await p.waitForTimeout(200); A.equal(p.gasN(), n, 'una vez al día'); await shot(p, 'c-gas-cargas');
+    p.gas(1.7); await p.clock.setFixedTime(L.at(tomorrow, '09:00')); await p.reload(); await p.waitForFunction(() => JSON.parse(localStorage.getItem('luz.casa')).cfg.gaso === 1.8); o = await G(); A.equal(o.gasf.f, tomorrow); A(o.cargas.every(x => x.g === 1.6), 'las cargas pasadas conservan su precio');
+    await p.goto(url + '#reloj'); await p.click('.batt [data-act=edit]'); await p.fill('#c-gaso', '1,3'); await ok(p); await p.waitForSelector('dialog', { state: 'detached' }); o = await G(); A.equal(o.gaso, 1.3); A.equal(o.gasf, null);
+  };
+  /* recordatorio de copia: sin copia avisa, se aplaza, se guarda y solo vuelve al mes si hay datos nuevos */
+  const copia = async () => {
+    const p = await open(390, 1, { v: 1, bills, cfg: { cargas } }), N = () => p.locator('.copy').count(), go = async d => { await p.clock.setFixedTime(L.at(L.addDays(today, d), '12:00')); await p.reload(); await p.waitForSelector('.dial'); };
+    A.equal(await N(), 1); await p.locator('.copy').scrollIntoViewIfNeeded(); await shot(p, 'c-copia'); await p.click('[data-act=later]'); A.equal(await N(), 0); await go(8); A.equal(await N(), 1);
+    const [d] = await Promise.all([p.waitForEvent('download'), p.click('.copy [data-act=export]')]); A.equal(JSON.parse(fs.readFileSync(await d.path())).cfg.cargas.length, cargas.length); await p.waitForFunction(() => !document.querySelector('.copy'));
+    await go(45); A.equal(await N(), 0, 'sin datos nuevos no avisa'); await p.evaluate(() => { const o = JSON.parse(localStorage.getItem('luz.casa')); o.cfg.cargas.pop(); localStorage.setItem('luz.casa', JSON.stringify(o)); }); await go(45); A.equal(await N(), 1); await go(20); A.equal(await N(), 0);
+    await p.click('[data-act=settings]'); A.match(await p.textContent('#s-copia'), /Última copia: \d/);
+  };
   /* tres meses de cargas */
   const lleno = async (w, dark, n) => {
     const p = await open(w, dark, { v: 1, bills, cfg: { cargas, pct: 70 } }); A.match(await p.textContent('.ver'), /Gastas un \d+ % al día|Tienes batería/); await shot(p, n + '-hoy'); await p.click('#dock [data-v=cargas]'); await p.waitForSelector('.mnav');
@@ -37,6 +56,6 @@ const bills = [{ inicio: L.addDays(today, -45), fin: L.addDays(today, -14), prov
     const M = today.slice(0, 7), o = L.mes(L.config({ cargas }), ix, M); A((await p.textContent('.title')).startsWith(o.eur.toFixed(2).replace('.', ',')), 'total del mes'); await shot(p, n + '-cargas');
     const m = await p.textContent('.mnav b'); await p.click('[aria-label="Mes anterior"]'); A.notEqual(await p.textContent('.mnav b'), m); await p.click('[aria-label="Mes siguiente"]'); A.equal(await p.textContent('.mnav b'), m);
   };
-  await Promise.all([nuevo(), lleno(390, 0, 'c'), lleno(1200, 1, 'd')]);
+  await Promise.all([nuevo(), gasolina(), copia(), lleno(390, 0, 'c'), lleno(1200, 1, 'd')]);
   A.deepEqual(errs, []); await b.close(); srv.close(); console.log('Cargas: correcto');
 })().catch(e => { console.error(e); process.exit(1); });
