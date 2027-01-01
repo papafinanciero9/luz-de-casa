@@ -54,4 +54,25 @@ A.deepEqual(o.aparatos.map(a=>[a.id,a.kw,a.from,a.to,a.finde]),[['coche',7.4,'20
 A.equal(L.aviso(pr,L.config(),now).split('\n').filter(x=>/^\S+: /.test(x)).length,1);
 // subir o bajar mañana solo se dice si concuerda con la hora elegida
 for(const f of[.7,1.4]){const q={...pr,'2027-01-01':base.map(x=>x*f)},Q=L.plan(q,L.config(),now),d=L.parts(Q.items[0].start).d;for(const x of L.ideas(q,L.config(),now,Q))if(/sube|baja un/.test(x.t))A.equal(d,/sube/.test(x.t)?'2026-12-31':'2027-01-01');}}
+// luz o gasolina
+{const near=(x,y,e,m)=>A(Math.abs(x-y)<=e,(m||'')+' '+x),ch=(f,de,kwh,o={})=>({f,h:'03:00',c:'ebro-s800',de,a:100,kwh,eur:.5,...o});
+const c=L.config({pct:20}),car=L.elegido(c);near(L.km(car,20,100),18.3*.8/18*100,1e-9);near(L.gasolina(c,car,20,100),L.km(car,20,100)*.08*1.44,1e-9);near(L.tope(c),8*1.44/(18*L.factor(c)),1e-9);near(L.factor(c),1.12,.001);
+A.equal(L.tope(L.config({coches:[{id:'z',n:'Z',neta:60,kw:7}]})),Infinity,'un eléctrico puro no compara');
+const caro=Object.fromEntries(Object.entries(pr).map(([d,p])=>[d,p.map(x=>x*12)]));A(L.ideas(caro,c,now).some(x=>/mejor la gasolina/.test(x.t)));A(!L.ideas(pr,c,now).some(x=>/mejor la gasolina/.test(x.t)));
+// hora límite: dentro del plazo, el más barato por fuerza bruta; si no llega, hasta dónde; y caduca
+const M=L.at('2027-01-01','07:00'),q=L.config({pct:20,meta:{pct:80,at:M}},[],now),i=L.plan(pr,q,now).items[0];A.equal(q.hasta,80);near(q.aparatos[0].kwh,18.3*.6*1.12,.02);A(i.end<=M&&i.start>=now);
+let b=null;for(let s=L.at('2026-12-31','20:45');s+i.h*L.H<=M;s+=9e5){const v=L.cost(L.index(pr).get,s,i.h,q.aparatos[0].kwh);if(!b||v<b.v-1e-9)b={s,v}}A.equal(i.start,b.s);
+const e=L.plan(pr,L.config({pct:20,meta:{pct:100,at:L.at('2026-12-31','22:31')}},[],now),now).items[0];A(e.nofit);A(e.llega>50&&e.llega<56,'llega '+e.llega);
+A.equal(L.config({meta:{pct:80,at:now-1}},[],now).meta,null);A.equal(L.plan(pr,L.config({pct:85,meta:{pct:80,at:M}},[],now),now).items[0].sobra,true);
+const lab=L.at('2027-01-04','14:00'),pl={'2027-01-03':base,'2027-01-04':base,'2027-01-05':base},z=L.plan(pl,L.config({pct:60,meta:{pct:80,at:L.at('2027-01-05','07:00')}},[],lab),lab).items[0];A(z.start>=L.at('2027-01-04','16:00'),'en casa desde las 16');
+// gasto diario aprendido, y esperar solo si la batería aguanta y compensa
+const u=L.uso(L.config({dia:50,cargas:[ch('2026-12-01',60,8),ch('2026-12-03',60,8),ch('2026-12-05',60,8),ch('2026-12-07',60,8)]}));near(u.v,20,.01);A.equal(u.n,3);A.equal(L.uso(L.config()),null);A.equal(L.uso(L.config({dia:15})).v,15);
+const wk=Object.fromEntries(Array.from({length:15},(_,k)=>L.addDays('2027-01-15',-k)).map(d=>[d,base.map(p=>[0,6].includes(new Date(d+'T12:00Z').getUTCDay())?p*.3:p)])),vi=L.at('2027-01-14','20:31'),ev=o=>{const c=L.config(o,[],vi);return L.espera(L.plan(wk,c,vi),c,vi)};
+const w=ev({pct:60,dia:15});A(w.esperar,'espera al sábado');A(L.parts(w.i.start).d>='2027-01-16');A(w.queda>=10&&w.ahorro>.15&&w.i.est);A.equal(ev({pct:20,dia:15}).esperar,false);A.equal(ev({pct:20,dia:15}).dias,0);A.equal(ev({pct:60}).falta,true);A.equal(ev({pct:60,dia:15,meta:{pct:80,at:vi+9e6*4}}),null);
+// resumen del mes, parte de la factura y salud
+const R=L.config({cargas:[ch('2026-12-31',20,16),ch('2026-12-30',80,5,{eur:null}),ch('2027-01-01',50,10)]}),x=L.index({...pr,'2026-12-29':base}),m=L.mes(R,x,'2026-12');A.equal(m.n,2);near(m.kwh,21,1e-9);near(m.eur,.5,1e-9);near(m.pag,16,1e-9);near(m.km,L.km(car,20,100)+L.km(car,80,100),1e-9);near(m.gas,L.gasolina(R,car,20,100)-.5,1e-9);
+const g=(d,h)=>L.cost(x.get,L.at(d,h),16/3.7,16);near(m.llegar,.5*(g('2026-12-30','16:00')/g('2026-12-31','03:00')-1),1e-9);
+A.equal(L.cuota(R,[{inicio:'2026-11-20',fin:'2026-12-20',consumo:400}]),null);near(L.cuota(R,[{inicio:'2026-12-28',fin:'2027-01-20',consumo:100}]).p,31,1e-9);
+const hs=(k,n=20)=>L.salud(L.config({cargas:Array.from({length:n},(_,i)=>{const de=i%2?80:30;return ch(L.addDays('2026-03-01',i*9),de,18.3*(100-de)/100*(de===80?1.37:1.12)*(1+k*i/n))})}));
+A.equal(hs(0).tipo,'bien');near(hs(0).p,0,1);A.equal(hs(-.2).tipo,'baja');A.equal(hs(.2).tipo,'sube');A.equal(hs(0,4).faltan,6);}
 console.log('Cálculo: correcto');

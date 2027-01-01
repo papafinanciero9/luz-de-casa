@@ -12,8 +12,11 @@ Cuándo cargar el coche eléctrico según el precio regulado de la luz (PVPC), c
 | `docs/js/core.js` | Cálculo puro: horas, precios, mejor hueco, impuestos y bono social |
 | `docs/js/app.js` | Precios, guardado local, pantallas y copias |
 | `tests/calculo.js` | Pruebas del cálculo: `node tests/calculo.js` |
+| `tests/cargas.js` | Pestaña Cargas, hora límite y cargar hoy o esperar: `node tests/cargas.js` |
 | `tests/navegador.js` | Recorre la app en Chromium: `node tests/navegador.js` (necesita Playwright) |
 
 La carga del coche se calcula con el porcentaje de batería al enchufar y la batería neta del coche elegido. Parte de un 12 % de pérdidas y se ajusta con las cargas que se apuntan: las que empezaron con una batería parecida pesan más.
+
+El ahorro frente a la gasolina usa los consumos del coche y el precio del litro que se pongan en su ficha. El gasto diario de batería sale de tres o más intervalos entre cargas; antes, del que diga el usuario. La salud de la batería compara las primeras cargas con las últimas, cada una frente a lo normal para su porcentaje de inicio.
 
 Las horas son peninsulares y tienen en cuenta los días de 23 y 25 horas. Los festivos nacionales cuentan como fin de semana para el horario del coche; los autonómicos y locales, no. La tipografía es [Inter](https://rsms.me/inter/) (licencia OFL).
