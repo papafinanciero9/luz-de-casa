@@ -101,7 +101,7 @@ function battery() {
   const c = Luz.elegido(cfg), n = cfg.cargas.filter(x => x.c === c.id).length;
   return `<div class="batt"><div class="bh"><label for="pct">Batería al enchufar</label><button data-act="edit" data-id="coche">${esc(c.n)}</button></div>
     <div class="bl"><button data-act="pct" data-n="-1" aria-label="Un 1 % menos">${ic('minus')}</button><input type="range" id="pct" min="0" max="100" step="1" value="${cfg.pct}" style="--p:${cfg.pct};--t:${cfg.hasta}" aria-valuetext="${cfg.pct} %"><button data-act="pct" data-n="1" aria-label="Un 1 % más">${ic('plus')}</button></div>
-    <div class="bv"><b id="pv">${cfg.pct} %</b><span id="pk">${gasto()}</span></div>
+    <div class="bv"><label class="pv" for="pv"><input id="pv" inputmode="numeric" enterkeyhint="done" autocomplete="off" maxlength="3" value="${cfg.pct}" aria-label="Batería al enchufar, en porcentaje">%</label><span id="pk">${gasto()}</span></div>
     <p class="bk">${ic(c.l100 > 0 ? 'fuel' : 'car')}<span id="pg">${viaje()}</span></p>
     <div class="bf">${cfg.meta ? `<small><b>${cfg.meta.pct} %</b> para ${cuando(cfg.meta.at)}</small><button data-act="meta">Cambiar</button><button data-act="unmeta">Quitar</button>` : '<small>Sin prisa: busco lo más barato de tu horario</small><button data-act="meta">Lo necesito a una hora</button>'}</div>
     <div class="bf"><small>${n ? `Aprendido de ${n === 1 ? 'la carga que has apuntado' : `tus ${n} cargas apuntadas`}` : 'Cuento un 12 % de pérdidas. Apunta tus cargas y lo afino'}</small><button data-act="carga" data-n="-1">Apuntar carga</button></div></div>`;
@@ -409,9 +409,15 @@ const ACT = {
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) { ACT[b.dataset.act]?.(b.dataset); return; } const h = e.target.closest('.hr'); if (h) { ui.sel = ui.sel === +h.dataset.t ? null : +h.dataset.t; render(); } });
 /* mientras se arrastra solo cambian las cifras; al soltar se recalcula todo */
 let drag = false;
+const shown = () => { $('#pk').innerHTML = gasto(); $('#pg').innerHTML = viaje(); };
+/* el porcentaje también se escribe: al tocarlo se selecciona y al salir se recalcula. La espera deja que llegue el toque en otro botón */
+document.addEventListener('focusin', e => { if (e.target.id === 'pv') { drag = true; e.target.select(); } });
+document.addEventListener('focusout', e => { if (e.target.id === 'pv') { drag = false; e.target.value = cfg.pct; save(); setTimeout(() => { if (document.activeElement?.id !== 'pv') render(); }, 250); } });
+document.addEventListener('keydown', e => { if (e.target.id === 'pv' && e.key === 'Enter') e.target.blur(); });
 document.addEventListener('change', e => { if (e.target.id === 'pct') { drag = false; save(); render(); $('#pct')?.focus({ preventScroll: true }); } });
 document.addEventListener('input', e => {
-  if (e.target.id === 'pct') { drag = true; setPct(+e.target.value); const t = e.target; t.value = cfg.pct; t.style.setProperty('--p', cfg.pct); t.setAttribute('aria-valuetext', cfg.pct + ' %'); $('#pv').textContent = cfg.pct + ' %'; $('#pk').innerHTML = gasto(); $('#pg').innerHTML = viaje(); }
+  if (e.target.id === 'pct') { drag = true; setPct(+e.target.value); const t = e.target; t.value = cfg.pct; t.style.setProperty('--p', cfg.pct); t.setAttribute('aria-valuetext', cfg.pct + ' %'); $('#pv').value = cfg.pct; shown(); }
+  if (e.target.id === 'pv') { const n = parseInt(e.target.value.replace(/\D/g, ''), 10); if (!Number.isFinite(n)) return; setPct(n); const t = $('#pct'); t.value = cfg.pct; t.style.setProperty('--p', cfg.pct); t.setAttribute('aria-valuetext', cfg.pct + ' %'); shown(); }
   if (e.target.id === 'fija') { ui.fixed = e.target.value; LS.set('luz.fija', ui.fixed); fixedOut(); } });
 function route() { const v = location.hash.slice(1); ui.view = NAV.some(n => n[0] === v) ? v : 'reloj'; chrome(); render(); scrollTo(0, 0); }
 addEventListener('hashchange', route); addEventListener('scroll', hideTip, { passive: true });
